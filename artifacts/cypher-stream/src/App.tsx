@@ -758,14 +758,11 @@ function TitleDetailPage() {
         const item = payload.items.find((candidate) => candidate.status === 'published' && (candidate.slug === slug || candidate.id === slug));
         if (!item) throw new Error('not-found');
         const mapped = catalogToTitle(item);
-        let detailSeasons: DetailSeason[] = [];
-        if (mapped.type === 'series') {
-          const detailResponse = await fetch(`/api/titles/${mapped.id}`);
-          if (detailResponse.ok) {
-            const detail = await detailResponse.json() as { seasons?: DetailSeason[] };
-            detailSeasons = detail.seasons || [];
-          }
-        }
+        const detailResponse = await fetch(`/api/titles/${mapped.id}`);
+        if (!detailResponse.ok) throw new Error('media-not-available');
+        const detail = await detailResponse.json() as { seasons?: DetailSeason[]; sourceUrl?: string | null };
+        mapped.playbackSource = detail.sourceUrl ?? undefined;
+        const detailSeasons = mapped.type === 'series' ? detail.seasons ?? [] : [];
         if (!cancelled) {
           setTitle(mapped);
           setSeasons(detailSeasons);
