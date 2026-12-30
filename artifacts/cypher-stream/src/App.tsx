@@ -510,18 +510,12 @@ function BrowseSurface() {
       refreshProgress();
       void refreshAvailableMedia();
     };
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') refreshOnReturn();
-    };
-
     window.addEventListener('storage', refreshProgress);
     window.addEventListener('focus', refreshOnReturn);
-    document.addEventListener('visibilitychange', refreshWhenVisible);
 
     return () => {
       window.removeEventListener('storage', refreshProgress);
       window.removeEventListener('focus', refreshOnReturn);
-      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, []);
 
