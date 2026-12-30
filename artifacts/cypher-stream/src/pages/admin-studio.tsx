@@ -43,6 +43,7 @@ type CatalogItem = {
   posterUrl: string | null;
   synopsis: string | null;
   sourceUrl: string | null;
+  hasPlaybackSource?: boolean;
   status: 'draft' | 'published' | 'archived';
 };
 
@@ -263,7 +264,7 @@ export default function AdminStudio() {
                     <p className="truncate text-sm font-medium text-[#e8e6df]">{item.name}</p>
                     <p className="mt-1 text-[10px] uppercase tracking-wider text-[#7f8794]">{item.mediaType} {item.releaseYear ? `· ${item.releaseYear}` : ''}</p>
                   </div>
-                  <span className={`shrink-0 text-[10px] ${item.sourceUrl ? 'text-emerald-300' : 'text-amber-300'}`}>{item.sourceUrl ? (item.mediaType === 'series' ? 'Episode source linked' : 'Source linked') : 'No source'}</span>
+                  <span className={`shrink-0 text-[10px] ${item.sourceUrl ? 'text-emerald-300' : 'text-amber-300'}`}>{(item.hasPlaybackSource ?? Boolean(item.sourceUrl)) ? (item.mediaType === 'series' ? 'Episode source linked' : 'Source linked') : 'No source'}</span>
                 </article>
               ))}
               {!loading && recentTitles.length === 0 && <p className="py-8 text-center text-xs text-[#858b99]">No published titles are available from the catalogue API.</p>}
