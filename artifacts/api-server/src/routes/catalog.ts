@@ -413,17 +413,27 @@ router.get("/catalog", async (req, res) => {
 
     if (grouped.size) {
       const sourceRows = await db
-        .select({ titleId: mediaAssets.titleId, sourceUrl: videoSources.sourceUrl })
+        .select({
+          titleId: mediaAssets.titleId,
+          episodeTitleId: seasons.titleId,
+          sourceUrl: videoSources.sourceUrl,
+        })
         .from(mediaAssets)
         .innerJoin(videoSources, eq(videoSources.mediaAssetId, mediaAssets.id))
-        .where(or(...[...grouped.keys()].map((id) => eq(mediaAssets.titleId, id))))
+        .leftJoin(episodes, eq(episodes.id, mediaAssets.episodeId))
+        .leftJoin(seasons, eq(seasons.id, episodes.seasonId))
+        .where(or(...[...grouped.keys()].map((id) =>
+          or(eq(mediaAssets.titleId, id), eq(seasons.titleId, id)),
+        )))
         .orderBy(desc(videoSources.isDefault));
 
       for (const row of sourceRows) {
-        if (row.titleId === null) continue;
-        const mapped = grouped.get(row.titleId);
+        // Films link assets directly to titles; series link assets through episodes and seasons.
+        const ownerTitleId = row.titleId ?? row.episodeTitleId;
+        if (!ownerTitleId) continue;
+        const mapped = grouped.get(ownerTitleId);
         const sourceUrl = row.sourceUrl;
-        if (mapped && !mapped.sourceUrl && sourceUrl !== null) mapped.sourceUrl = sourceUrl;
+        if (mapped && !mapped.sourceUrl) mapped.sourceUrl = sourceUrl;
       }
     }
 
