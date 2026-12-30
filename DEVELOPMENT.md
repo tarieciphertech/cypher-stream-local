@@ -50,7 +50,7 @@ The public catalogue is database-backed. `artifacts/cypher-stream/src/data.ts` c
 Optional metadata enrichment reads existing, media-backed catalogue records and looks them up against TMDB. It does not seed titles or invent catalogue entries. Configure `DATABASE_URL`, `MEDIA_ROOT`, and `TMDB_API_KEY` in the process environment before running it:
 
 ```bash
-pnpm --filter @workspace/scripts enrich:catalog -- --dry-run
+pnpm --filter @workspace/scripts enrich:catalog:dry
 pnpm --filter @workspace/scripts enrich:catalog
 ```
 
