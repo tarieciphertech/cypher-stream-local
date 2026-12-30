@@ -549,7 +549,9 @@ function BrowseSurface() {
   };
   const searchActive = query.trim().length > 0;
   const featuredTitle = catalogTitles.find((title) => title.featured) || null;
-  const showHomeHero = activeSection === 'home' && !searchActive && !!featuredTitle;
+  const homeHeroTitle = featuredTitle ?? catalogTitles[0] ?? null;
+  const heroIsFeatured = featuredTitle !== null;
+  const showHomeHero = activeSection === 'home' && !searchActive && !!homeHeroTitle;
   const continueTitles = catalogTitles.filter((title) => (title.progress ?? 0) > 0 && (title.progress ?? 0) < 100);
   const genreOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -628,35 +630,64 @@ function BrowseSurface() {
         )}
 
         <main className="mx-auto max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-12">
-          {activeSection === 'home' && !searchActive && (
-            <section className="reveal -mx-5 mb-8 overflow-hidden border-b border-white/[.08] bg-[#070610] sm:-mx-8 lg:-mx-12" data-testid="section-cypher-stream-brand">
-              <img src="/brand/cypher-stream-brand.svg" alt="Cypher Stream — Stream, Enjoy, Anytime" fetchPriority="high" className="mx-auto block h-auto max-h-[420px] w-full object-contain" />
+          {activeSection === 'home' && catalogTitles.length === 0 && (
+            <section className="reveal flex min-h-[42vh] flex-col items-center justify-center px-5 py-14 text-center" data-testid="empty-playable-library">
+              <div className="mb-6 grid h-20 w-20 place-items-center rounded-full border border-[#e8bc71]/25 bg-[#e8bc71]/[.04] text-[#e8bc71]">
+                <Clapperboard size={27} strokeWidth={1.3} />
+              </div>
+              <p className="mono mb-3 text-[9px] uppercase tracking-[.25em] text-[#e8bc71]">The local index is clear</p>
+              <h1 className="display max-w-xl text-3xl font-bold tracking-[-.045em] text-[#eeebda] sm:text-4xl">No playable media is available yet.</h1>
+              <p className="mt-4 max-w-lg text-sm leading-6 text-[#9695a2]">Only published films and series backed by media files currently present on this server appear here. Once the automatic scanner indexes usable files, they will appear in the catalogue.</p>
+              <Link href="/admin" data-testid="link-empty-library-operations" className="mt-7 inline-flex items-center gap-2 rounded-lg border border-[#e8bc71]/35 px-4 py-2.5 text-xs font-semibold text-[#e8bc71] no-underline transition hover:bg-[#e8bc71]/[.08]">Review Operations <ArrowUpRight size={13} /></Link>
             </section>
           )}
-          {showHomeHero && (
-            <section className="reveal relative -mx-5 overflow-hidden sm:-mx-8 lg:-mx-12" data-testid="section-featured-title">
-              <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
-              <div className="hero-breathe absolute inset-[-3%] bg-cover bg-[center_26%] opacity-40 mix-blend-screen sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c14] via-[#0b0c14]/75 to-[#0b0c14]/10" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c14] via-transparent to-[#0b0c14]/10" />
-              <div className="relative flex min-h-[580px] items-end px-5 pb-14 pt-28 sm:min-h-[610px] sm:px-8 sm:pb-16 lg:min-h-[670px] lg:px-12 lg:pb-20">
-                <div className="max-w-xl">
-                  <div className="reveal-delay-1 reveal mb-6 flex items-center gap-3">
-                    <span className="mono rounded-sm bg-[#c4e56b] px-2 py-1 text-[9px] font-medium uppercase tracking-[.15em] text-[#15161d]">Featured transmission</span>
+          {showHomeHero && homeHeroTitle && (
+            <section className="home-hero reveal" data-testid="section-home-hero">
+              <div className="home-hero-media">
+                {(homeHeroTitle.backdrop || homeHeroTitle.poster) && (
+                  <img
+                    src={homeHeroTitle.backdrop || homeHeroTitle.poster}
+                    alt=""
+                    aria-hidden="true"
+                    fetchPriority="high"
+                    decoding="async"
+                  />
+                )}
+              </div>
+              <div className="home-hero-shade" />
+              <div className="home-hero-grid">
+                <div className="home-hero-copy">
+                  <div className="home-hero-kicker">
+                    <span className="home-hero-live-dot" />
+                    <span>{heroIsFeatured ? 'Featured from your library' : 'From your local index'}</span>
+                    <span className="home-hero-divider">/</span>
+                    <span>{String(catalogTitles.indexOf(homeHeroTitle) + 1).padStart(2, '0')} OF {String(catalogTitles.length).padStart(2, '0')}</span>
                   </div>
-                  <p className="reveal reveal-delay-1 mono mb-3 text-[10px] uppercase tracking-[.3em] text-[#e8bc71]">{featuredTitle.eyebrow}</p>
-                  <h1 className="reveal reveal-delay-2 display max-w-lg text-[clamp(3.5rem,9vw,7.8rem)] font-bold leading-[.83] tracking-[-.08em] text-[#eeebda]">{featuredTitle.name}</h1>
-                  <div className="reveal reveal-delay-2 mt-6 flex flex-wrap items-center gap-3 text-[11px] text-[#c0bec4]"><span className="text-[#c4e56b]">{featuredTitle.rating}</span>{featuredTitle.year > 0 && <><span className="text-white/20">/</span><span>{featuredTitle.year}</span></>}{featuredTitle.year > 0 && <span className="text-white/20">/</span>}<span>{featuredTitle.duration}</span>{featuredTitle.genres.map((genre) => <span key={genre}>{genre}</span>)}</div>
-                  <p className="reveal reveal-delay-3 mt-5 max-w-md text-[13px] leading-6 text-[#b9b7be] sm:text-sm">{featuredTitle.description}</p>
-                  <div className="reveal reveal-delay-3 mt-7 flex flex-wrap gap-3">
-                    <button type="button" onClick={() => openWatch(featuredTitle)} data-testid="button-featured-play" className="focus-ring flex items-center gap-2 rounded-full bg-[#eeebda] px-6 py-3 text-[11px] font-bold text-[#14151d] transition-transform hover:scale-[1.03]"><Play size={14} fill="currentColor" /> Play now</button>
-                    <button type="button" onClick={() => openTitle(featuredTitle)} data-testid="button-featured-details" className="focus-ring flex items-center gap-2 rounded-full border border-white/20 bg-[#0b0c14]/35 px-6 py-3 text-[11px] font-semibold text-[#eeebda] backdrop-blur-sm hover:border-[#e8bc71] hover:text-[#e8bc71]"><Info size={14} /> Details</button>
+                  <p className="mono home-hero-type">{homeHeroTitle.eyebrow}</p>
+                  <h1 className="display home-hero-title">{homeHeroTitle.name}</h1>
+                  <div className="home-hero-meta">
+                    <span>{homeHeroTitle.rating}</span>
+                    {homeHeroTitle.year > 0 && <span>{homeHeroTitle.year}</span>}
+                    <span>{homeHeroTitle.duration}</span>
+                    {homeHeroTitle.genres.slice(0, 3).map((genre) => <span key={genre}>{genre}</span>)}
+                  </div>
+                  {homeHeroTitle.description && <p className="home-hero-description">{homeHeroTitle.description}</p>}
+                  <div className="home-hero-actions">
+                    <button type="button" onClick={() => openWatch(homeHeroTitle)} data-testid="button-featured-play" className="home-hero-play"><Play size={14} fill="currentColor" /> {homeHeroTitle.progress > 0 ? 'Resume watching' : 'Play now'}</button>
+                    <button type="button" onClick={() => openTitle(homeHeroTitle)} data-testid="button-featured-details" className="home-hero-details"><Info size={14} /> View details</button>
+                    <span className="home-hero-local-note"><Check size={12} /> Available on this server</span>
                   </div>
                 </div>
-                <div className="absolute bottom-10 right-7 hidden items-center gap-4 lg:flex">
-                  <span className="mono text-[9px] uppercase tracking-[.2em] text-white/40">Scroll to explore</span>
-                  <div className="h-10 w-px bg-gradient-to-b from-transparent via-[#e8bc71] to-transparent" />
-                </div>
+                {homeHeroTitle.poster && (
+                  <div className="home-hero-artwork-wrap" aria-label={`Artwork for ${homeHeroTitle.name}`}>
+                    <img className="home-hero-artwork" src={homeHeroTitle.poster} alt="" decoding="async" />
+                    <span className="home-hero-artwork-caption mono">LOCAL CATALOGUE / VERIFIED SOURCE</span>
+                  </div>
+                )}
+              </div>
+              <div className="home-hero-foot">
+                <span className="mono">{catalogTitles.length.toLocaleString()} PLAYABLE {catalogTitles.length === 1 ? 'TITLE' : 'TITLES'}</span>
+                <span className="mono">MEDIA PRESENT ON THIS SERVER</span>
               </div>
             </section>
           )}
@@ -674,7 +705,7 @@ function BrowseSurface() {
             </section>
           ) : (
             <>
-              {!showHomeHero && <div className="reveal flex items-end justify-between pt-11"><div><p className="mono mb-2 text-[9px] uppercase tracking-[.25em] text-[#e8bc71]">The index</p><h1 className="display text-4xl font-bold tracking-[-.06em] text-[#eeebda]">{activeSection === 'series' ? 'Series, in full signal.' : 'Films worth staying up for.'}</h1></div><span className="mono hidden text-[10px] text-[#72717d] sm:block">{filteredTitles.length} transmissions</span></div>}
+              {!showHomeHero && <div className="reveal flex items-end justify-between pt-11"><div><p className="mono mb-2 text-[9px] uppercase tracking-[.25em] text-[#e8bc71]">The index</p><h1 className="display text-4xl font-bold tracking-[-.06em] text-[#eeebda]">{activeSection === 'home' ? 'Explore your local library.' : activeSection === 'series' ? 'Series, in full signal.' : 'Films worth staying up for.'}</h1></div><span className="mono hidden text-[10px] text-[#72717d] sm:block">{filteredTitles.length} transmissions</span></div>}
               {showHomeHero && <TitleRow label="Pick up where you left off" kicker="Continue watching" items={continueTitles} saved={saved} onOpen={openTitle} onPlay={openWatch} onToggleSaved={toggleSaved} />}
               {(activeSection === 'series' || activeSection === 'films') && (
                 <section className="reveal mt-10" data-testid={activeSection === 'series' ? 'section-series-catalog' : 'section-films-catalog'}>
