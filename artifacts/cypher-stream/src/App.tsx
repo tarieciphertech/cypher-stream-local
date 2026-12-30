@@ -633,6 +633,17 @@ function BrowseSurface() {
               <img src="/brand/cypher-stream-brand.svg" alt="Cypher Stream — Stream, Enjoy, Anytime" fetchPriority="high" className="mx-auto block h-auto max-h-[420px] w-full object-contain" />
             </section>
           )}
+          {activeSection === 'home' && catalogTitles.length === 0 && (
+            <section className="reveal flex min-h-[42vh] flex-col items-center justify-center px-5 py-14 text-center" data-testid="empty-playable-library">
+              <div className="mb-6 grid h-20 w-20 place-items-center rounded-full border border-[#e8bc71]/25 bg-[#e8bc71]/[.04] text-[#e8bc71]">
+                <Clapperboard size={27} strokeWidth={1.3} />
+              </div>
+              <p className="mono mb-3 text-[9px] uppercase tracking-[.25em] text-[#e8bc71]">The local index is clear</p>
+              <h1 className="display max-w-xl text-3xl font-bold tracking-[-.045em] text-[#eeebda] sm:text-4xl">No playable media is available yet.</h1>
+              <p className="mt-4 max-w-lg text-sm leading-6 text-[#9695a2]">Only published films and series backed by media files currently present on this server appear here. Once the automatic scanner indexes usable files, they will appear in the catalogue.</p>
+              <Link href="/admin" data-testid="link-empty-library-operations" className="mt-7 inline-flex items-center gap-2 rounded-lg border border-[#e8bc71]/35 px-4 py-2.5 text-xs font-semibold text-[#e8bc71] no-underline transition hover:bg-[#e8bc71]/[.08]">Review Operations <ArrowUpRight size={13} /></Link>
+            </section>
+          )}
           {showHomeHero && (
             <section className="reveal relative -mx-5 overflow-hidden sm:-mx-8 lg:-mx-12" data-testid="section-featured-title">
               <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
