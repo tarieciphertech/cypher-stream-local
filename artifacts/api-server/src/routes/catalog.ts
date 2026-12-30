@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { and, asc, count, countDistinct, desc, eq, ilike, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import { CatalogResponse, CatalogTitleDetail } from "@workspace/api-zod";
 import { getDb, episodes, genres, mediaAssets, seasons, titleGenres, titles, videoSources } from "@workspace/db";
 
