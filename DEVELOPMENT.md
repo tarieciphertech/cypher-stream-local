@@ -56,6 +56,14 @@ pnpm --filter @workspace/scripts enrich:catalog
 
 The dry run does not write database changes or download artwork. Existing curated metadata is preserved; provider metadata fills fields that are currently empty.
 
+Existing databases that previously ran the prototype seed migration can apply the guarded cleanup once, after taking a database backup:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f lib/db/migrations/0003_remove_unbacked_prototype_titles.sql
+```
+
+The cleanup targets only the known prototype IDs and preserves records with media assets, seasons, or user viewing activity. It is not run automatically by the application.
+
 ## Generated API code
 
 Files under `lib/api-client-react/src/generated/` are generated from the API specification. Update the API spec and generation process instead of hand-editing generated operations.
