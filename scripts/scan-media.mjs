@@ -60,7 +60,8 @@ function parseYear(value) {
   return match ? Number(match[1]) : null;
 }
 function parseMovie(relative, stem) {
-  const folder = relative.split("/")[1] || stem;
+  const parts = relative.split("/");
+  const folder = parts.length > 2 ? parts[1] : stem;
   const year = parseYear(folder) ?? parseYear(stem);
   let name = cleanName(folder
     .replace(/\s*\((?:19|20)\d{2}\)\s*/g, " ")
