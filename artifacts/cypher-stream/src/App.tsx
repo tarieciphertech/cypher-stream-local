@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   ArrowUpRight,
-  Bell,
   Bookmark,
   Check,
   ChevronLeft,
@@ -16,15 +15,15 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Tv,
-  Volume2,
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { genreMoods, type Title } from './data';
+import type { Title } from './data';
+import { PreferencesPanel } from '@/components/preferences-panel';
+import { HelpCentrePanel } from '@/components/help-centre-panel';
 import AdminStudio from '@/pages/admin-studio';
 import WatchPage from '@/pages/watch';
 import NotFound from '@/pages/not-found';
@@ -40,8 +39,6 @@ const navItems: { key: NavKey; label: string; icon: typeof Home }[] = [
   { key: 'my-list', label: 'My List', icon: Bookmark },
 ];
 
-const posterFallback = (title: string, accent: string) =>
-  `linear-gradient(145deg, ${accent} 0%, #171822 65%, #0b0c14 100%)`;
 const savedListKey = 'cypher-saved-titles';
 
 type CatalogGenre = { id: string; slug: string; name: string };
@@ -63,6 +60,7 @@ type CatalogTitle = {
   badge: string | null;
   genres: CatalogGenre[];
   sourceUrl: string | null;
+  hasPlaybackSource?: boolean;
 };
 
 const formatDuration = (minutes: number | null, type: Title['type']) => {
@@ -71,6 +69,27 @@ const formatDuration = (minutes: number | null, type: Title['type']) => {
   const remaining = minutes % 60;
   return hours ? `${hours}h ${remaining}m` : `${remaining}m`;
 };
+
+
+async function fetchPlayableCatalog(): Promise<CatalogTitle[]> {
+  const pageSize = 100;
+  const items: CatalogTitle[] = [];
+  let offset = 0;
+  let total = Number.POSITIVE_INFINITY;
+
+  while (items.length < total) {
+    const response = await fetch(`/api/catalog?limit=${pageSize}&offset=${offset}`);
+    if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
+    const payload = await response.json() as { items: CatalogTitle[]; total?: number };
+    const page = payload.items.filter((item) => item.status === 'published' && item.hasPlaybackSource === true);
+    items.push(...page);
+    total = Number.isFinite(payload.total) ? Math.max(0, Number(payload.total)) : offset + payload.items.length;
+    if (payload.items.length === 0) break;
+    offset += payload.items.length;
+  }
+
+  return items;
+}
 
 const readLocalPlaybackState = (titleId: string) => {
   if (typeof window === 'undefined') return { progress: 0, active: false };
@@ -104,12 +123,12 @@ const catalogToTitle = (item: CatalogTitle): Title => ({
   id: item.id,
   name: item.name,
   eyebrow: item.mediaType === 'series' ? 'Cypher Series' : 'Cypher Film',
-  year: item.releaseYear ?? new Date().getFullYear(),
+  year: item.releaseYear ?? 0,
   rating: item.maturityRating ?? 'NR',
   duration: formatDuration(item.runtimeMinutes, item.mediaType),
   type: item.mediaType,
   genres: item.genres.map((genre) => genre.name),
-  description: item.synopsis || 'A transmission from the local Cypher catalogue.',
+  description: item.synopsis || '',
   poster: item.posterUrl || '',
   backdrop: item.backdropUrl || '',
   accent: item.accent || '#e8bc71',
@@ -118,18 +137,18 @@ const catalogToTitle = (item: CatalogTitle): Title => ({
   progress: readLocalProgress(item.id),
   hasLocalPlayback: hasLocalPlayback(item.id),
   badge: item.badge || undefined,
+  featured: item.featured,
 });
 
 function BrandMark() {
   return (
     <div className="flex items-center gap-3" data-testid="brand-cypher-stream">
-      <div className="relative grid h-9 w-9 place-items-center rounded-full border border-[#e8bc71]/70 text-[#e8bc71]">
-        <span className="absolute h-5 w-5 rounded-full border border-dashed border-[#e8bc71]/60" />
-        <span className="mono text-[10px] font-medium tracking-[-.08em]">C/</span>
+      <div className="relative grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full border border-[#8b4cff]/70 bg-[#090713]">
+        <img src="/brand/cypher-stream-mark.svg" alt="" aria-hidden="true" className="h-full w-full object-cover" />
       </div>
       <div className="leading-none">
         <p className="display text-[15px] font-bold tracking-[.18em] text-[#eeebda]">CYPHER</p>
-        <p className="mono mt-1 text-[8px] tracking-[.36em] text-[#9695a2]">STREAM / 01</p>
+        <p className="mono mt-1 text-[8px] tracking-[.36em] text-[#a68bff]">STREAM / 01</p>
       </div>
     </div>
   );
@@ -178,7 +197,6 @@ function ImageCover({ title, className = '' }: { title: Title; className?: strin
   return (
     <div
       className={`absolute inset-0 bg-cover bg-center ${className}`}
-      style={{ backgroundImage: posterFallback(title.name, title.accent) }}
     >
       {title.poster && (
         <img
@@ -301,32 +319,37 @@ function TitleRow({
   );
 }
 
-function GenreGrid({ onGenre }: { onGenre: (genre: string) => void }) {
+function GenreGrid({
+  genres,
+  onGenre,
+}: {
+  genres: { name: string; count: number }[];
+  onGenre: (genre: string) => void;
+}) {
+  if (!genres.length) return null;
+  const palette = ['#485a67', '#584f71', '#79534f', '#6b6747', '#405d58', '#65506a'];
+
   return (
     <section className="reveal reveal-delay-2 mt-14" data-testid="section-genre-exploration">
-      <div className="mb-5 flex items-end justify-between">
-        <div>
-          <p className="mono mb-2 text-[9px] uppercase tracking-[.24em] text-[#c4e56b]">Browse by feeling</p>
-          <h2 className="display text-[21px] font-bold tracking-[-.03em] text-[#eeebda] sm:text-[24px]">Find your frequency</h2>
-        </div>
-        <Sparkles size={18} className="mb-1 text-[#e8bc71]" />
+      <div className="mb-5">
+        <p className="mono mb-2 text-[9px] uppercase tracking-[.24em] text-[#c4e56b]">Browse by genre</p>
+        <h2 className="display text-[21px] font-bold tracking-[-.03em] text-[#eeebda] sm:text-[24px]">Find your frequency</h2>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {genreMoods.map((genre) => (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {genres.map((genre, index) => (
           <button
             key={genre.name}
             type="button"
             onClick={() => onGenre(genre.name)}
             data-testid={`button-genre-${genre.name.toLowerCase().replaceAll(' ', '-')}`}
-            className="sheen focus-ring group relative aspect-[1.48] overflow-hidden rounded-md border border-white/[.08] text-left"
-            style={{ backgroundColor: genre.color }}
+            className="sheen focus-ring group relative flex min-h-24 items-end overflow-hidden rounded-md border border-white/[.08] p-4 text-left transition-transform hover:-translate-y-0.5"
+            style={{ background: `linear-gradient(145deg, ${palette[index % palette.length]}, #171822 78%)` }}
           >
-            <img src={genre.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-55 mix-blend-luminosity transition-all duration-500 group-hover:scale-105 group-hover:opacity-70" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#090a10]/90 via-[#090a10]/10 to-transparent" />
-            <div className="absolute bottom-3 left-3 right-3">
-              <p className="display text-[15px] font-bold text-[#f2efdc]">{genre.name}</p>
-              <p className="mono mt-1 text-[9px] uppercase tracking-[.1em] text-white/60">{genre.count} titles</p>
-            </div>
+            <span className="absolute right-3 top-2 font-mono text-3xl text-white/[.08]">{String(index + 1).padStart(2, '0')}</span>
+            <span className="relative">
+              <span className="block display text-[15px] font-bold text-[#f2efdc]">{genre.name}</span>
+              <span className="mono mt-1 block text-[9px] uppercase tracking-[.1em] text-white/60">{genre.count} {genre.count === 1 ? 'title' : 'titles'}</span>
+            </span>
           </button>
         ))}
       </div>
@@ -376,7 +399,7 @@ function DetailPanel({ title, isSaved, onClose, onPlay, onToggleSaved }: { title
       <button type="button" aria-label="Close details" onClick={onClose} data-testid="button-close-details" className="detail-dismiss-layer" />
       <section className="detail-panel reveal" data-testid="detail-panel">
         <div className="detail-hero">
-          <div className="detail-hero-art" style={{ backgroundImage: title.backdrop ? `url(${title.backdrop}), ${posterFallback(title.name, title.accent)}` : posterFallback(title.name, title.accent) }} />
+          <div className="detail-hero-art" style={title.backdrop ? { backgroundImage: `url(${title.backdrop})` } : undefined} />
           <div className="detail-hero-vignette" />
           <div className="detail-scanline" />
           <button type="button" aria-label="Close title details" onClick={onClose} data-testid="button-close-details-top" className="focus-ring detail-close"><X size={16} /></button>
@@ -384,7 +407,7 @@ function DetailPanel({ title, isSaved, onClose, onPlay, onToggleSaved }: { title
             <p className="mono detail-kicker">{title.type === 'series' ? 'Series transmission' : 'Feature transmission'}</p>
             <h2 className="display detail-title">{title.name}</h2>
             <div className="detail-meta">
-              <span className="detail-signal">{title.rating}</span><span>{title.year}</span><span>{title.duration}</span>
+              <span className="detail-signal">{title.rating}</span>{title.year > 0 && <span>{title.year}</span>}<span>{title.duration}</span>
               {title.genres.slice(0, 3).map((genre) => <span key={genre}>{genre}</span>)}
             </div>
           </div>
@@ -406,7 +429,6 @@ function DetailPanel({ title, isSaved, onClose, onPlay, onToggleSaved }: { title
               <div><span>Genres</span><strong>{title.genres.join(' · ') || 'Unclassified'}</strong></div>
               <div><span>Access</span><strong>Local catalogue</strong></div>
             </div>
-            <button type="button" onClick={() => alert('Trailer playback is coming soon.')} data-testid="button-detail-trailer" className="detail-trailer focus-ring"><Volume2 size={13} /> Trailer unavailable <ArrowUpRight size={11} /></button>
           </aside>
         </div>
       </section>
@@ -429,18 +451,23 @@ function BrowseSurface() {
   });
   const [selectedTitle, setSelectedTitle] = useState<Title | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [activePanel, setActivePanel] = useState<'preferences' | 'help' | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    try { return window.localStorage.getItem('cypher-reduced-motion') === 'true'; }
+    catch { return false; }
+  });
   const [, setLocation] = useLocation();
   const saved = useMemo(() => new Set(savedIds), [savedIds]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/catalog?limit=100&offset=0')
-      .then((response) => {
-        if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
-        return response.json() as Promise<{ items: CatalogTitle[] }>;
-      })
-      .then((payload) => {
-        if (!cancelled) setCatalogTitles(payload.items.filter((item) => item.status === 'published').map(catalogToTitle));
+    fetchPlayableCatalog()
+      .then((availableItems) => {
+        if (!cancelled) {
+          setCatalogTitles(availableItems.map(catalogToTitle));
+          const availableIds = new Set(availableItems.map((item) => item.id));
+          setSavedIds((current) => current.filter((id) => availableIds.has(id)));
+        }
       })
       .catch(() => {
         if (!cancelled) setCatalogError(true);
@@ -457,6 +484,15 @@ function BrowseSurface() {
     window.localStorage.setItem(savedListKey, JSON.stringify(savedIds));
   }, [savedIds]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('cypher-reduced-motion', String(reducedMotion));
+      document.documentElement.dataset.cypherMotion = reducedMotion ? 'reduced' : 'standard';
+    } catch {
+      document.documentElement.dataset.cypherMotion = reducedMotion ? 'reduced' : 'standard';
+    }
+  }, [reducedMotion]);
+
   // Playback progress lives in localStorage, so keep the browse catalogue in sync
   // when returning from the player, switching tabs, or another same-origin tab.
   useEffect(() => {
@@ -467,15 +503,28 @@ function BrowseSurface() {
         hasLocalPlayback: hasLocalPlayback(title.id),
       })));
     };
-
+    const refreshAvailableMedia = async () => {
+      try {
+        const availableItems = await fetchPlayableCatalog();
+        setCatalogTitles(availableItems.map(catalogToTitle));
+        const availableIds = new Set(availableItems.map((item) => item.id));
+        setSavedIds((current) => current.filter((id) => availableIds.has(id)));
+        setCatalogError(false);
+      } catch {
+        setCatalogTitles([]);
+        setCatalogError(true);
+      }
+    };
+    const refreshOnReturn = () => {
+      refreshProgress();
+      void refreshAvailableMedia();
+    };
     window.addEventListener('storage', refreshProgress);
-    window.addEventListener('focus', refreshProgress);
-    document.addEventListener('visibilitychange', refreshProgress);
+    window.addEventListener('focus', refreshOnReturn);
 
     return () => {
       window.removeEventListener('storage', refreshProgress);
-      window.removeEventListener('focus', refreshProgress);
-      document.removeEventListener('visibilitychange', refreshProgress);
+      window.removeEventListener('focus', refreshOnReturn);
     };
   }, []);
 
@@ -499,10 +548,14 @@ function BrowseSurface() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const searchActive = query.trim().length > 0;
-  const featuredTitle = catalogTitles.find((title) => title.type === 'film') || catalogTitles[0] || null;
+  const featuredTitle = catalogTitles.find((title) => title.featured) || null;
   const showHomeHero = activeSection === 'home' && !searchActive && !!featuredTitle;
   const continueTitles = catalogTitles.filter((title) => title.hasLocalPlayback);
-  const newTitles = catalogTitles.filter((title) => !title.progress);
+  const genreOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    catalogTitles.forEach((title) => title.genres.forEach((genre) => counts.set(genre, (counts.get(genre) ?? 0) + 1)));
+    return Array.from(counts, ([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [catalogTitles]);
 
   if (catalogLoading) {
     return (
@@ -536,9 +589,9 @@ function BrowseSurface() {
         </div>
         <div className="mt-auto">
           <div className="mb-6 border-t border-white/[.08] pt-5">
-             <Link href="/admin" data-testid="link-open-admin" className="focus-ring mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[12px] text-[#e8bc71] hover:bg-[#e8bc71]/[.06]"><Clapperboard size={16} /> Content studio <ArrowUpRight size={13} className="ml-auto" /></Link>
-            <button type="button" onClick={() => alert('Cypher settings are coming soon.')} data-testid="button-settings" className="focus-ring flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[12px] text-[#92929d] hover:bg-white/[.04] hover:text-[#eeebda]"><SlidersHorizontal size={16} /> Preferences</button>
-            <button type="button" onClick={() => alert('Help center is coming soon.')} data-testid="button-help" className="focus-ring mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[12px] text-[#92929d] hover:bg-white/[.04] hover:text-[#eeebda]"><CircleHelp size={16} /> Help center</button>
+             <Link href="/admin" data-testid="link-open-admin" className="focus-ring mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[12px] text-[#e8bc71] hover:bg-[#e8bc71]/[.06]"><Clapperboard size={16} /> Operations <ArrowUpRight size={13} className="ml-auto" /></Link>
+            <button type="button" onClick={() => setActivePanel('preferences')} data-testid="button-settings" className="focus-ring flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[12px] text-[#92929d] hover:bg-white/[.04] hover:text-[#eeebda]"><SlidersHorizontal size={16} /> Preferences</button>
+            <button type="button" onClick={() => setActivePanel('help')} data-testid="button-help" className="focus-ring mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[12px] text-[#92929d] hover:bg-white/[.04] hover:text-[#eeebda]"><CircleHelp size={16} /> Help Centre</button>
           </div>
           <p className="mono px-3 text-[8px] uppercase tracking-[.17em] text-[#585864]">A private cinema for<br />public curiosities.</p>
         </div>
@@ -557,9 +610,7 @@ function BrowseSurface() {
               <Search size={16} className="ml-2.5 shrink-0 text-[#92929d]" />
               <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} onFocus={() => setMobileNavOpen(false)} placeholder="Search the index" aria-label="Search titles" data-testid="input-search" className="w-full bg-transparent py-2 pr-4 text-[11px] text-[#eeebda] outline-none placeholder:text-[#696975]" />
             </label>
-            <button type="button" onClick={() => alert('No new transmissions. You are all caught up.')} aria-label="Notifications" data-testid="button-notifications" className="focus-ring relative hidden text-[#9a99a4] hover:text-[#e8bc71] sm:block"><Bell size={17} /><span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-[#c4e56b]" /></button>
             <button type="button" aria-label="Open navigation" onClick={() => setMobileNavOpen((open) => !open)} data-testid="button-mobile-menu" className="focus-ring text-[#eeebda] lg:hidden"><Menu size={20} /></button>
-            <div className="hidden h-8 w-8 place-items-center rounded-full bg-[#c4e56b] text-[11px] font-extrabold text-[#16171e] sm:grid">AS</div>
           </div>
         </header>
 
@@ -568,26 +619,34 @@ function BrowseSurface() {
             <nav className="grid grid-cols-4 gap-1">
               {navItems.map((item) => <NavButton key={item.key} item={item} active={activeSection === item.key} onSelect={() => selectNav(item.key)} count={savedIds.length} mobile />)}
             </nav>
-             <Link href="/admin" onClick={() => setMobileNavOpen(false)} data-testid="link-mobile-admin" className="mt-3 flex items-center justify-center gap-2 border-t border-white/10 pt-3 text-[10px] font-semibold uppercase tracking-[.14em] text-[#e8bc71]"><Clapperboard size={14} /> Open content studio <ArrowUpRight size={13} /></Link>
+             <Link href="/admin" onClick={() => setMobileNavOpen(false)} data-testid="link-mobile-admin" className="mt-3 flex items-center justify-center gap-2 border-t border-white/10 pt-3 text-[10px] font-semibold uppercase tracking-[.14em] text-[#e8bc71]"><Clapperboard size={14} /> Open operations <ArrowUpRight size={13} /></Link>
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
+              <button type="button" onClick={() => { setActivePanel('preferences'); setMobileNavOpen(false); }} className="flex items-center justify-center gap-2 rounded-lg border border-white/10 px-2 py-2 text-[10px] text-[#aaa9b0]"><SlidersHorizontal size={13} /> Preferences</button>
+              <button type="button" onClick={() => { setActivePanel('help'); setMobileNavOpen(false); }} className="flex items-center justify-center gap-2 rounded-lg border border-white/10 px-2 py-2 text-[10px] text-[#aaa9b0]"><CircleHelp size={13} /> Help Centre</button>
+            </div>
           </div>
         )}
 
         <main className="mx-auto max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-12">
+          {activeSection === 'home' && !searchActive && (
+            <section className="reveal -mx-5 mb-8 overflow-hidden border-b border-white/[.08] bg-[#070610] sm:-mx-8 lg:-mx-12" data-testid="section-cypher-stream-brand">
+              <img src="/brand/cypher-stream-brand.svg" alt="Cypher Stream — Stream, Enjoy, Anytime" fetchPriority="high" className="mx-auto block h-auto max-h-[420px] w-full object-contain" />
+            </section>
+          )}
           {showHomeHero && (
             <section className="reveal relative -mx-5 overflow-hidden sm:-mx-8 lg:-mx-12" data-testid="section-featured-title">
-              <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={{ backgroundImage: featuredTitle.backdrop ? `url(${featuredTitle.backdrop})` : posterFallback(featuredTitle.name, featuredTitle.accent) }} />
-              <div className="hero-breathe absolute inset-[-3%] bg-cover bg-[center_26%] opacity-40 mix-blend-screen sm:bg-[center_22%]" style={{ backgroundImage: featuredTitle.backdrop ? `url(${featuredTitle.backdrop})` : posterFallback(featuredTitle.name, featuredTitle.accent) }} />
+              <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
+              <div className="hero-breathe absolute inset-[-3%] bg-cover bg-[center_26%] opacity-40 mix-blend-screen sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
               <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c14] via-[#0b0c14]/75 to-[#0b0c14]/10" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c14] via-transparent to-[#0b0c14]/10" />
               <div className="relative flex min-h-[580px] items-end px-5 pb-14 pt-28 sm:min-h-[610px] sm:px-8 sm:pb-16 lg:min-h-[670px] lg:px-12 lg:pb-20">
                 <div className="max-w-xl">
                   <div className="reveal-delay-1 reveal mb-6 flex items-center gap-3">
                     <span className="mono rounded-sm bg-[#c4e56b] px-2 py-1 text-[9px] font-medium uppercase tracking-[.15em] text-[#15161d]">Featured transmission</span>
-                    <span className="mono text-[9px] uppercase tracking-[.18em] text-[#c4e56b]">01 / {String(catalogTitles.length).padStart(2, '0')}</span>
                   </div>
                   <p className="reveal reveal-delay-1 mono mb-3 text-[10px] uppercase tracking-[.3em] text-[#e8bc71]">{featuredTitle.eyebrow}</p>
                   <h1 className="reveal reveal-delay-2 display max-w-lg text-[clamp(3.5rem,9vw,7.8rem)] font-bold leading-[.83] tracking-[-.08em] text-[#eeebda]">{featuredTitle.name}</h1>
-                  <div className="reveal reveal-delay-2 mt-6 flex flex-wrap items-center gap-3 text-[11px] text-[#c0bec4]"><span className="text-[#c4e56b]">{featuredTitle.rating}</span><span className="text-white/20">/</span><span>{featuredTitle.year}</span><span className="text-white/20">/</span><span>{featuredTitle.duration}</span>{featuredTitle.genres.map((genre) => <span key={genre}>{genre}</span>)}</div>
+                  <div className="reveal reveal-delay-2 mt-6 flex flex-wrap items-center gap-3 text-[11px] text-[#c0bec4]"><span className="text-[#c4e56b]">{featuredTitle.rating}</span>{featuredTitle.year > 0 && <><span className="text-white/20">/</span><span>{featuredTitle.year}</span></>}{featuredTitle.year > 0 && <span className="text-white/20">/</span>}<span>{featuredTitle.duration}</span>{featuredTitle.genres.map((genre) => <span key={genre}>{genre}</span>)}</div>
                   <p className="reveal reveal-delay-3 mt-5 max-w-md text-[13px] leading-6 text-[#b9b7be] sm:text-sm">{featuredTitle.description}</p>
                   <div className="reveal reveal-delay-3 mt-7 flex flex-wrap gap-3">
                     <button type="button" onClick={() => openWatch(featuredTitle)} data-testid="button-featured-play" className="focus-ring flex items-center gap-2 rounded-full bg-[#eeebda] px-6 py-3 text-[11px] font-bold text-[#14151d] transition-transform hover:scale-[1.03]"><Play size={14} fill="currentColor" /> Play now</button>
@@ -657,7 +716,7 @@ function BrowseSurface() {
                       onToggleSaved={toggleSaved}
                     />
                   )}
-                  <GenreGrid onGenre={(genre) => setQuery(genre)} />
+                  <GenreGrid genres={genreOptions} onGenre={(genre) => setQuery(genre)} />
                   {catalogTitles.filter((title) => title.type === 'film').length > 0 && (
                     <TitleRow
                       label="Further transmissions"
@@ -671,15 +730,15 @@ function BrowseSurface() {
                   )}
                 </>
               )}
-              {showHomeHero && <div className="reveal mt-16 border-y border-white/[.08] py-8 sm:flex sm:items-center sm:justify-between" data-testid="section-membership-note"><div><p className="mono mb-2 text-[9px] uppercase tracking-[.25em] text-[#e8bc71]">The Cypher promise</p><p className="display text-xl font-bold tracking-[-.03em] text-[#eeebda]">Less noise. More afterglow.</p></div><p className="mt-3 max-w-sm text-xs leading-5 text-[#85848f] sm:mt-0">A human-shaped catalogue of films and series for the beautifully curious. We add a small batch every Thursday.</p><button type="button" onClick={() => alert('You are already on the list.')} data-testid="button-join-cypher" className="focus-ring mt-5 flex shrink-0 items-center gap-2 text-[11px] font-bold text-[#c4e56b] sm:mt-0">Stay in the loop <ArrowUpRight size={14} /></button></div>}
+              {showHomeHero && <div className="reveal mt-16 border-y border-white/[.08] py-8" data-testid="section-membership-note"><p className="mono mb-2 text-[9px] uppercase tracking-[.25em] text-[#e8bc71]">The Cypher promise</p><p className="display text-xl font-bold tracking-[-.03em] text-[#eeebda]">Less noise. More afterglow.</p><p className="mt-3 max-w-xl text-xs leading-5 text-[#85848f]">A local cinema catalogue built from media files currently available on this server.</p></div>}
             </>
           )}
         </main>
 
         <footer className="border-t border-white/[.07] px-5 py-8 sm:px-8 lg:px-12">
           <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-5 text-[10px] text-[#676773] sm:flex-row sm:items-center">
-            <p className="mono tracking-[.13em]">CYPHER STREAM © 2025 / MADE FOR CURIOUS VIEWERS</p>
-            <div className="flex gap-5"><button type="button" onClick={() => alert('Privacy details are coming soon.')} data-testid="button-privacy" className="hover:text-[#e8bc71]">Privacy</button><button type="button" onClick={() => alert('Terms details are coming soon.')} data-testid="button-terms" className="hover:text-[#e8bc71]">Terms</button><span className="mono text-[#c4e56b]">24° 03′ N / 73° 01′ W</span></div>
+            <p className="mono tracking-[.13em]">CYPHER STREAM © {new Date().getFullYear()} / MADE FOR CURIOUS VIEWERS</p>
+            <p className="mono text-[#777783]">LOCAL MEDIA LIBRARY</p>
           </div>
         </footer>
       </div>
@@ -688,6 +747,8 @@ function BrowseSurface() {
         {navItems.map((item) => <NavButton key={item.key} item={item} active={activeSection === item.key} onSelect={() => selectNav(item.key)} count={savedIds.length} mobile />)}
       </nav>
       {selectedTitle && <DetailPanel title={selectedTitle} isSaved={saved.has(selectedTitle.id)} onClose={() => setSelectedTitle(null)} onPlay={() => openWatch(selectedTitle)} onToggleSaved={() => toggleSaved(selectedTitle.id)} />}
+      {activePanel === 'preferences' && <PreferencesPanel reducedMotion={reducedMotion} onReducedMotionChange={setReducedMotion} savedCount={savedIds.filter((id) => catalogTitles.some((title) => title.id === id)).length} onClearSaved={() => { if (window.confirm('Clear every title from My List on this device?')) setSavedIds([]); }} onClose={() => setActivePanel(null)} />}
+      {activePanel === 'help' && <HelpCentrePanel onClose={() => setActivePanel(null)} />}
     </div>
   );
 }
@@ -726,14 +787,11 @@ function TitleDetailPage() {
         const item = payload.items.find((candidate) => candidate.status === 'published' && (candidate.slug === slug || candidate.id === slug));
         if (!item) throw new Error('not-found');
         const mapped = catalogToTitle(item);
-        let detailSeasons: DetailSeason[] = [];
-        if (mapped.type === 'series') {
-          const detailResponse = await fetch(`/api/titles/${mapped.id}`);
-          if (detailResponse.ok) {
-            const detail = await detailResponse.json() as { seasons?: DetailSeason[] };
-            detailSeasons = detail.seasons || [];
-          }
-        }
+        const detailResponse = await fetch(`/api/titles/${mapped.id}`);
+        if (!detailResponse.ok) throw new Error('media-not-available');
+        const detail = await detailResponse.json() as { seasons?: DetailSeason[]; sourceUrl?: string | null };
+        mapped.playbackSource = detail.sourceUrl ?? undefined;
+        const detailSeasons = mapped.type === 'series' ? detail.seasons ?? [] : [];
         if (!cancelled) {
           setTitle(mapped);
           setSeasons(detailSeasons);
@@ -797,7 +855,7 @@ function TitleDetailPage() {
       name: title.name,
       description,
       image: title.poster ? [title.poster] : undefined,
-      dateCreated: String(title.year),
+      dateCreated: title.year > 0 ? String(title.year) : undefined,
       genre: title.genres,
       url: window.location.origin + canonical,
     });
@@ -821,12 +879,12 @@ function TitleDetailPage() {
       </header>
       <main className="title-page">
         <section className="title-page-hero">
-          <div className="title-page-art" style={{ backgroundImage: title.backdrop ? `url(${title.backdrop}), ${posterFallback(title.name, title.accent)}` : posterFallback(title.name, title.accent) }} />
+          <div className="title-page-art" style={title.backdrop ? { backgroundImage: `url(${title.backdrop})` } : undefined} />
           <div className="title-page-overlay" />
           <div className="title-page-copy">
             <p className="mono detail-kicker">{title.type === 'series' ? 'Series transmission' : 'Feature transmission'}</p>
             <h1 className="display title-page-name">{title.name}</h1>
-            <div className="detail-meta"><span className="detail-signal">{title.rating}</span><span>{title.year}</span><span>{title.duration}</span>{title.genres.slice(0, 4).map((genre) => <span key={genre}>{genre}</span>)}</div>
+            <div className="detail-meta"><span className="detail-signal">{title.rating}</span>{title.year > 0 && <span>{title.year}</span>}<span>{title.duration}</span>{title.genres.slice(0, 4).map((genre) => <span key={genre}>{genre}</span>)}</div>
             <p className="title-page-description">{title.description}</p>
             <div className="detail-actions">
               <button type="button" onClick={play} className="focus-ring detail-play"><Play size={14} fill="currentColor" /> {progress > 0 ? 'Resume' : 'Play now'}</button>
@@ -888,6 +946,15 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
 }
 
 function App() {
+  useEffect(() => {
+    try {
+      document.documentElement.dataset.cypherMotion =
+        window.localStorage.getItem('cypher-reduced-motion') === 'true' ? 'reduced' : 'standard';
+    } catch {
+      document.documentElement.dataset.cypherMotion = 'standard';
+    }
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>

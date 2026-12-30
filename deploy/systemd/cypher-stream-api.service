@@ -7,6 +7,7 @@ Wants=postgresql.service
 Type=simple
 User=cipher
 Group=cipher
+SupplementaryGroups=systemd-journal
 WorkingDirectory=/home/cipher/Documents/Dev-projects/cypher-stream-local
 EnvironmentFile=/etc/cypher-stream-local.env
 Environment=NODE_ENV=production

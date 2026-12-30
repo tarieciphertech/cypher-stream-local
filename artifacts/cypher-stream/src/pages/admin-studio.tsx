@@ -1,483 +1,449 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  Archive,
+  Activity,
+  ArrowDownToLine,
   ArrowLeft,
-  Check,
-  ChevronDown,
-  FileVideo,
-  Image as ImageIcon,
-  Library,
-  ListFilter,
-  Play,
-  Plus,
-  Radio,
-  Search,
-  Trash2,
-  UploadCloud,
-  X,
+  CheckCircle2,
+  Clapperboard,
+  Database,
+  Film,
+  FolderOpen,
+  HardDrive,
+  Layers3,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  Tv,
+  Video,
 } from 'lucide-react';
 import { Link } from 'wouter';
-import { titles, type MediaType, type Title } from '../data';
 
-type PublishStatus = 'draft' | 'published';
+type Overview = {
+  availableMedia: { titles: number; films: number; series: number };
+  mediaDirectory: string;
+  checkedAt: string;
+  titles: {
+    total: number;
+    published: number;
+    drafts: number;
+    archived: number;
+    films: number;
+    series: number;
+  };
+  media: {
+    assets: number;
+    sources: number;
+    assetsWithoutSource: number;
+  };
+};
 
-type StagedFile = {
+type ScannerStatus = {
+  available: boolean;
+  error?: string;
+  detail?: string;
+  timer?: { active: boolean; state: string; nextRun: string | null };
+  lastRun?: {
+    startedAt: string | null;
+    finishedAt: string | null;
+    result: string;
+    exitCode: number | null;
+    successful: boolean;
+    summary: string | null;
+    counts: Record<string, number> | null;
+  };
+  recentFailures?: string[];
+};
+
+type CatalogItem = {
+  id: string;
+  slug: string;
   name: string;
-  type: string;
-  size: number;
-  previewUrl?: string;
+  mediaType: 'film' | 'series';
+  releaseYear: number | null;
+  posterUrl: string | null;
+  synopsis: string | null;
+  sourceUrl: string | null;
+  hasPlaybackSource?: boolean;
+  status: 'draft' | 'published' | 'archived';
 };
 
-type CatalogEntry = Title & {
-  status: PublishStatus;
-  videoFile?: StagedFile;
-  posterFile?: StagedFile;
-};
+const numberFormat = new Intl.NumberFormat();
+const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
-type FormState = {
-  name: string;
-  type: MediaType;
-  description: string;
-  year: string;
-  rating: string;
-  duration: string;
-  genres: string;
-  status: PublishStatus;
-};
-
-const initialForm: FormState = {
-  name: '',
-  type: 'film',
-  description: '',
-  year: '',
-  rating: '',
-  duration: '',
-  genres: '',
-  status: 'draft',
-};
-
-const seededCatalog: CatalogEntry[] = titles.map((title, index) => ({
-  ...title,
-  status: index < 6 ? 'published' : 'draft',
-}));
-
-const formatSize = (bytes: number) => {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
-
-const formatDateLabel = () =>
-  new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date());
-
-const createVideoThumbnail = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const video = document.createElement('video');
-    const sourceUrl = URL.createObjectURL(file);
-    let settled = false;
-
-    const cleanup = () => {
-      URL.revokeObjectURL(sourceUrl);
-      video.removeAttribute('src');
-      video.load();
-    };
-
-    const fail = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new Error('Unable to generate a thumbnail from this video.'));
-    };
-
-    video.preload = 'metadata';
-    video.muted = true;
-    video.playsInline = true;
-    video.onloadedmetadata = () => {
-      video.currentTime = Math.min(1, Math.max(0, video.duration / 2));
-    };
-    video.onseeked = () => {
-      if (settled) return;
-      const canvas = document.createElement('canvas');
-      const width = video.videoWidth || 640;
-      const height = video.videoHeight || 360;
-      const scale = Math.min(1, 960 / width);
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      const context = canvas.getContext('2d');
-      if (!context) {
-        fail();
-        return;
-      }
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      settled = true;
-      const thumbnail = canvas.toDataURL('image/jpeg', 0.82);
-      cleanup();
-      resolve(thumbnail);
-    };
-    video.onerror = fail;
-    video.src = sourceUrl;
-  });
-
-function FileStagingCard({
-  kind,
-  file,
-  accept,
-  onChange,
-  onClear,
+function MetricCard({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  accent = 'text-[#d8b77b]',
 }: {
-  kind: 'video' | 'poster';
-  file?: StagedFile;
-  accept: string;
-  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  onClear: () => void;
-}) {
-  const inputId = `staging-${kind}`;
-  const isVideo = kind === 'video';
-  return (
-    <div className="studio-upload-card" data-testid={`card-upload-${kind}`}>
-      <input key={file?.name || 'empty'} id={inputId} type="file" accept={accept} onChange={onChange} className="sr-only" data-testid={`input-file-${kind}`} />
-      {file?.previewUrl ? (
-        <div className="studio-poster-preview" style={{ backgroundImage: `url(${file.previewUrl})` }} aria-label={`${file.name} preview`} />
-      ) : (
-        <div className={`studio-upload-icon ${isVideo ? 'studio-upload-icon-video' : ''}`}>
-          {isVideo ? <FileVideo size={19} strokeWidth={1.5} /> : <ImageIcon size={19} strokeWidth={1.5} />}
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="mono studio-label">{isVideo ? 'Primary video' : 'Poster artwork'}</p>
-        {file ? (
-          <>
-            <p className="studio-file-name truncate" title={file.name} data-testid={`text-file-name-${kind}`}>{file.name}</p>
-            <p className="studio-file-meta" data-testid={`text-file-meta-${kind}`}>{file.type || 'Unknown type'} <span>/</span> {formatSize(file.size)}</p>
-            <div className="studio-progress" aria-label={`${kind} locally staged`}>
-              <span style={{ width: '100%' }} />
-            </div>
-            <p className="studio-ready"><Check size={11} /> {isVideo && file.previewUrl ? 'Thumbnail generated' : 'Ready for local staging'}</p>
-          </>
-        ) : (
-          <p className="studio-upload-copy">Choose a {isVideo ? 'video file' : 'poster image'} to stage a local preview.</p>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <label htmlFor={inputId} className="studio-choose-button" data-testid={`button-choose-${kind}`}>
-          {file ? 'Replace' : 'Choose'}
-        </label>
-        {file && (
-          <button type="button" onClick={onClear} aria-label={`Remove ${kind} file`} className="studio-icon-button" data-testid={`button-clear-${kind}`}>
-            <X size={14} />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function FieldLabel({ htmlFor, children, optional = false }: { htmlFor: string; children: string; optional?: boolean }) {
-  return (
-    <label htmlFor={htmlFor} className="studio-field-label">
-      {children}
-      {optional && <span>Optional</span>}
-    </label>
-  );
-}
-
-function StatusPill({ status }: { status: PublishStatus }) {
-  return (
-    <span className={`studio-status studio-status-${status}`} data-testid={`status-${status}`}>
-      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {status}
-    </span>
-  );
-}
-
-function CatalogRow({
-  entry,
-  onStatusChange,
-  onRemove,
-}: {
-  entry: CatalogEntry;
-  onStatusChange: (id: string, status: PublishStatus) => void;
-  onRemove: (entry: CatalogEntry) => void;
+  label: string;
+  value: number | null;
+  detail: string;
+  icon: typeof Film;
+  accent?: string;
 }) {
   return (
-    <article className="studio-catalog-row" data-testid={`row-catalog-${entry.id}`}>
-      <div className="studio-row-poster" style={{ backgroundImage: entry.poster ? `url(${entry.poster})` : `linear-gradient(145deg, ${entry.accent}, #161b26 75%)` }}>
-        {entry.poster && <img src={entry.poster} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
-        <span className="studio-row-play"><Play size={11} fill="currentColor" /></span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="studio-row-title truncate" data-testid={`text-catalog-title-${entry.id}`}>{entry.name}</h3>
-          <StatusPill status={entry.status} />
+    <article className="rounded-xl border border-white/[.08] bg-[#141821]/90 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="mono text-[10px] uppercase tracking-[.2em] text-[#858b99]">{label}</p>
+          <p className={`mt-4 display text-4xl font-semibold tracking-tight text-[#f0eee7] ${accent}`} data-testid={`metric-${label.toLowerCase().replaceAll(' ', '-')}`}>
+            {value === null ? '—' : numberFormat.format(value)}
+          </p>
+          <p className="mt-2 text-xs text-[#858b99]">{detail}</p>
         </div>
-        <p className="studio-row-subtitle">{entry.type === 'film' ? 'Film' : 'Series'} <span>/</span> {entry.year} <span>/</span> {entry.duration}</p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {entry.genres.slice(0, 3).map((genre) => <span className="studio-genre" key={`${entry.id}-${genre}`}>{genre}</span>)}
-        </div>
-      </div>
-      <div className="studio-row-actions">
-        <label className="sr-only" htmlFor={`status-${entry.id}`}>Change status for {entry.name}</label>
-        <div className="studio-status-select">
-          <select id={`status-${entry.id}`} value={entry.status} onChange={(event) => onStatusChange(entry.id, event.target.value as PublishStatus)} data-testid={`select-status-${entry.id}`}>
-            <option value="draft">Draft</option>
-            <option value="published">Published</option>
-          </select>
-          <ChevronDown size={12} />
-        </div>
-        <button type="button" onClick={() => onRemove(entry)} aria-label={`Remove ${entry.name}`} className="studio-icon-button studio-delete-button" data-testid={`button-remove-${entry.id}`}>
-          <Trash2 size={15} />
-        </button>
+        <span className="grid h-10 w-10 place-items-center rounded-lg border border-white/[.08] bg-white/[.03] text-[#c9b17f]">
+          <Icon size={18} strokeWidth={1.6} />
+        </span>
       </div>
     </article>
   );
 }
 
-function EmptyCatalog({ filtered, onReset }: { filtered: boolean; onReset: () => void }) {
+function StatusLine({ label, detail, online }: { label: string; detail: string; online: boolean | null }) {
+  const tone = online === true
+    ? 'border-emerald-400/20 bg-emerald-400/[.07] text-emerald-300'
+    : online === false
+      ? 'border-rose-400/20 bg-rose-400/[.07] text-rose-300'
+      : 'border-white/10 bg-white/[.04] text-[#9ca3af]';
+  const dot = online === true ? 'bg-emerald-400' : online === false ? 'bg-rose-400' : 'bg-[#9ca3af]';
   return (
-    <div className="studio-empty-state" data-testid="empty-catalog">
-      <div className="studio-empty-mark"><Library size={22} strokeWidth={1.2} /></div>
-      <p className="mono studio-eyebrow">No signal here</p>
-      <h3>{filtered ? 'No titles match this filter.' : 'The catalogue is waiting.'}</h3>
-      <p>{filtered ? 'Try a different search or show every title in the index.' : 'Add the first transmission from the studio to begin shaping the shelf.'}</p>
-      {filtered && <button type="button" onClick={onReset} className="studio-text-button" data-testid="button-reset-filter">Reset filters</button>}
+    <div className="flex items-center justify-between gap-4 border-b border-white/[.07] py-4 last:border-0 last:pb-0">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-[#e9e7df]">{label}</p>
+        <p className="mt-1 text-xs text-[#858b99]">{detail}</p>
+      </div>
+      <span className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] uppercase tracking-wider ${tone}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+        {online === null ? 'Checking' : online ? 'Operational' : 'Unavailable'}
+      </span>
     </div>
   );
 }
 
 export default function AdminStudio() {
-  const [catalog, setCatalog] = useState<CatalogEntry[]>(seededCatalog);
-  const [form, setForm] = useState<FormState>(initialForm);
-  const [videoFile, setVideoFile] = useState<StagedFile>();
-  const [posterFile, setPosterFile] = useState<StagedFile>();
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | PublishStatus>('all');
-  const [notice, setNotice] = useState('');
-  const [confirming, setConfirming] = useState<CatalogEntry | null>(null);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [recentTitles, setRecentTitles] = useState<CatalogItem[]>([]);
+  const [scanner, setScanner] = useState<ScannerStatus | null>(null);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [databaseOnline, setDatabaseOnline] = useState<boolean | null>(null);
+  const [catalogOnline, setCatalogOnline] = useState<boolean | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [sourceDirectory, setSourceDirectory] = useState('');
+  const [sshDestination, setSshDestination] = useState('');
+  const [copyFeedback, setCopyFeedback] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const publishedCount = catalog.filter((entry) => entry.status === 'published').length;
-  const draftCount = catalog.length - publishedCount;
-  const filmCount = catalog.filter((entry) => entry.type === 'film').length;
-  const normalizedQuery = query.trim().toLowerCase();
-  const filteredCatalog = useMemo(() => catalog.filter((entry) => {
-    const matchesStatus = filter === 'all' || entry.status === filter;
-    const haystack = [entry.name, entry.description, entry.type, entry.rating, ...entry.genres].join(' ').toLowerCase();
-    return matchesStatus && (!normalizedQuery || haystack.includes(normalizedQuery));
-  }), [catalog, filter, normalizedQuery]);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    const [healthResult, overviewResult, catalogResult, scannerResult] = await Promise.allSettled([
+      fetch('/api/healthz').then(async (response) => {
+        if (!response.ok) throw new Error('API health check failed');
+        return response.json() as Promise<{ status: string }>;
+      }),
+      fetch('/api/admin/overview').then(async (response) => {
+        if (!response.ok) throw new Error('Database overview request failed');
+        return response.json() as Promise<Overview>;
+      }),
+      fetch('/api/catalog?limit=8&offset=0').then(async (response) => {
+        if (!response.ok) throw new Error('Catalogue request failed');
+        return response.json() as Promise<{ items: CatalogItem[] }>;
+      }),
+      fetch('/api/admin/scanner-status').then(async (response) => {
+        if (!response.ok) throw new Error('Scanner status request failed');
+        return response.json() as Promise<ScannerStatus>;
+      }),
+    ]);
 
-  const updateForm = (key: keyof FormState, value: string) => setForm((current) => ({ ...current, [key]: value }));
-
-  const stageFile = async (event: ChangeEvent<HTMLInputElement>, kind: 'video' | 'poster') => {
-    const selected = event.target.files?.[0];
-    if (!selected) return;
-    const staged: StagedFile = {
-      name: selected.name,
-      type: selected.type || 'application/octet-stream',
-      size: selected.size,
-      previewUrl: kind === 'poster' ? URL.createObjectURL(selected) : undefined,
-    };
-    if (kind === 'video') {
-      setVideoFile(staged);
-      setNotice('Video staged. Generating a thumbnail from the opening frame...');
-      try {
-        const previewUrl = await createVideoThumbnail(selected);
-        setVideoFile((current) => current?.name === selected.name ? { ...current, previewUrl } : current);
-        setNotice('Video staged and thumbnail generated automatically.');
-      } catch {
-        setNotice('Video staged, but a thumbnail could not be generated from this file.');
-      }
+    const healthy = healthResult.status === 'fulfilled' && healthResult.value.status === 'ok';
+    setApiOnline(healthy);
+    setCatalogOnline(catalogResult.status === 'fulfilled');
+    setCatalogError(catalogResult.status === 'rejected');
+    if (overviewResult.status === 'fulfilled') setLastUpdated(overviewResult.value.checkedAt || new Date().toISOString());
+    else if (healthResult.status === 'fulfilled' || catalogResult.status === 'fulfilled') setLastUpdated(new Date().toISOString());
+    if (overviewResult.status === 'fulfilled') {
+      setOverview(overviewResult.value);
+      setDatabaseOnline(true);
     } else {
-      setPosterFile(staged);
-      setNotice('Poster staged in this browser.');
+      setOverview(null);
+      setDatabaseOnline(false);
     }
-  };
+    if (catalogResult.status === 'fulfilled') setRecentTitles(catalogResult.value.items);
+    else setRecentTitles([]);
+    setScanner(scannerResult.status === 'fulfilled' ? scannerResult.value : {
+      available: false,
+      error: 'Scanner status endpoint could not be reached.',
+    });
 
-  const resetForm = () => {
-    setForm(initialForm);
-    setVideoFile(undefined);
-    setPosterFile(undefined);
-    setNotice('Form reset. Nothing has been added to the catalogue.');
-  };
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!form.name.trim() || !form.description.trim() || !form.year.trim()) {
-      setNotice('Add a title, year, and description before staging this transmission.');
-      return;
+    if (!healthy || overviewResult.status === 'rejected' || catalogResult.status === 'rejected') {
+      setError('Some live system information could not be loaded. Check the API and database services.');
     }
-    const genres = form.genres.split(',').map((genre) => genre.trim()).filter(Boolean);
-    const id = `${form.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'untitled'}-${Date.now()}`;
-    const posterUrl = posterFile?.previewUrl || videoFile?.previewUrl || '';
-    const entry: CatalogEntry = {
-      id,
-      name: form.name.trim(),
-      eyebrow: form.type === 'film' ? 'Local studio film' : 'Local studio series',
-      year: Number(form.year),
-      rating: form.rating.trim() || 'NR',
-      duration: form.duration.trim() || 'Not set',
-      type: form.type,
-      genres: genres.length ? genres : ['Unsorted'],
-      description: form.description.trim(),
-      poster: posterUrl,
-      backdrop: posterUrl,
-      accent: form.type === 'film' ? '#d2a56a' : '#91b9af',
-      status: form.status,
-      videoFile,
-      posterFile,
-    };
-    setCatalog((current) => [entry, ...current]);
-    setForm(initialForm);
-    setVideoFile(undefined);
-    setPosterFile(undefined);
-    setNotice(`${entry.name} is staged as a local ${entry.status}.`);
-  };
+    setLoading(false);
+  }, []);
 
-  const removeEntry = (entry: CatalogEntry) => {
-    setCatalog((current) => current.filter((item) => item.id !== entry.id));
-    setConfirming(null);
-    setNotice(`${entry.name} removed from this local catalogue.`);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const titles = overview?.titles;
+  const media = overview?.media;
+  const availableMedia = overview?.availableMedia;
+  const mediaDirectory = overview?.mediaDirectory;
+  const validSshDestination = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(sshDestination.trim());
+  const rsyncCommand = sourceDirectory.trim() && validSshDestination && mediaDirectory
+    ? 'rsync -avh --progress -- ' +
+      shellQuote(sourceDirectory.trim().endsWith('/') ? sourceDirectory.trim() : sourceDirectory.trim() + '/') +
+      ' ' + sshDestination.trim() + ':' +
+      shellQuote(mediaDirectory.endsWith('/') ? mediaDirectory : mediaDirectory + '/')
+    : null;
+
+  const copyRsyncCommand = async () => {
+    if (!rsyncCommand) return;
+    try {
+      await navigator.clipboard.writeText(rsyncCommand);
+      setCopyFeedback('Command copied.');
+    } catch {
+      setCopyFeedback('Clipboard access failed. Select and copy the command manually.');
+    }
   };
 
   return (
-    <div className="studio-shell grain min-h-[100dvh]">
-      <aside className="studio-rail">
-        <Link href="/" className="studio-brand-link" data-testid="link-studio-public">
-          <span className="studio-brand-orbit"><span>C/</span></span>
-          <span><strong>CYPHER</strong><small>STREAM / STUDIO</small></span>
-        </Link>
-        <div className="studio-rail-rule" />
-        <p className="mono studio-rail-kicker">Control room</p>
-        <nav className="studio-rail-nav" aria-label="Studio sections">
-          <a href="#intake" className="studio-rail-link studio-rail-link-active" data-testid="link-studio-intake"><UploadCloud size={15} /> Intake <span>01</span></a>
-          <a href="#catalogue" className="studio-rail-link" data-testid="link-studio-catalogue"><Library size={15} /> Catalogue <span>{catalog.length}</span></a>
-        </nav>
-        <div className="studio-rail-footer">
-          <div className="studio-live-marker"><span /> Local workspace</div>
-          <p>Private cinema, carefully indexed.</p>
-        </div>
-      </aside>
-
-      <div className="studio-main">
-        <header className="studio-topbar">
+    <div className="min-h-[100dvh] bg-[#0b0e14] text-[#eeece5]">
+      <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#0b0e14]/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-[72px] max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-8">
+          <Link href="/" className="flex items-center gap-3 text-[#eeeae0] no-underline" data-testid="link-studio-public">
+            <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full border border-[#8b4cff]/70 bg-[#090713]">
+              <img src="/brand/cypher-stream-mark.svg" alt="" aria-hidden="true" className="h-full w-full object-cover" />
+            </span>
+            <span>
+              <strong className="block display text-sm tracking-[.18em]">CYPHER STREAM</strong>
+              <small className="mono mt-1 block text-[8px] tracking-[.25em] text-[#747b89]">OPERATIONS / LOCAL</small>
+            </span>
+          </Link>
           <div className="flex items-center gap-3">
-            <span className="studio-topbar-slash">/</span>
-            <span className="mono studio-topbar-label">Studio / Content intake</span>
-          </div>
-          <div className="flex items-center gap-3 sm:gap-5">
-            <span className="mono hidden text-[9px] uppercase tracking-[.18em] text-[#6f7780] sm:block">Local mode</span>
-            <Link href="/" className="studio-public-link" data-testid="link-return-public"><ArrowLeft size={14} /> Return to cinema</Link>
-            <span className="studio-avatar" aria-label="Admin profile">AS</span>
-          </div>
-        </header>
-
-        <main className="mx-auto max-w-[1480px] px-5 pb-20 sm:px-8 lg:px-12">
-          <section className="studio-heading reveal">
-            <div>
-              <p className="mono studio-eyebrow">Editorial operations / {formatDateLabel()}</p>
-              <h1>Shape the <em>index.</em></h1>
-              <p className="studio-heading-copy">Stage a new transmission, tune its metadata, and decide what is ready for curious viewers.</p>
-            </div>
-            <div className="studio-signal-card">
-              <Radio size={17} />
-              <div><span className="mono">Workspace status</span><strong>Local staging only</strong></div>
-            </div>
-          </section>
-
-          <section className="studio-summary-grid reveal reveal-delay-1" aria-label="Catalogue summary">
-            <div className="studio-summary-feature">
-              <div className="flex items-center justify-between"><span className="mono studio-summary-label">Total index</span><Library size={16} /></div>
-              <strong data-testid="text-summary-total">{catalog.length}</strong>
-              <span>transmissions in workspace</span>
-            </div>
-            <div className="studio-summary-card"><span className="mono studio-summary-label">Published</span><strong data-testid="text-summary-published">{publishedCount}</strong><span>visible on public shelf</span></div>
-            <div className="studio-summary-card"><span className="mono studio-summary-label">Drafts</span><strong data-testid="text-summary-drafts">{draftCount}</strong><span>awaiting a final signal</span></div>
-            <div className="studio-summary-card"><span className="mono studio-summary-label">Film / series</span><strong data-testid="text-summary-films">{filmCount} <small>/ {catalog.length - filmCount}</small></strong><span>format split</span></div>
-          </section>
-
-          <div className="studio-layout">
-            <section id="intake" className="studio-panel studio-intake-panel reveal reveal-delay-2">
-              <div className="studio-panel-heading">
-                <div><p className="mono studio-eyebrow">01 / Intake</p><h2>New transmission</h2></div>
-                <span className="studio-panel-number">A—01</span>
-              </div>
-              <div className="studio-local-note"><Archive size={14} /><p><strong>Local staging.</strong> Files are previewed in this browser only; no media is uploaded to a server in this iteration.</p></div>
-              <form onSubmit={submit} className="studio-form">
-                <div className="studio-upload-grid">
-                  <FileStagingCard kind="video" file={videoFile} accept="video/*" onChange={(event) => stageFile(event, 'video')} onClear={() => setVideoFile(undefined)} />
-                  <FileStagingCard kind="poster" file={posterFile} accept="image/*" onChange={(event) => stageFile(event, 'poster')} onClear={() => setPosterFile(undefined)} />
-                </div>
-                <div className="studio-form-rule"><span>Metadata</span></div>
-                <div className="studio-field">
-                  <FieldLabel htmlFor="title-name">Title / name</FieldLabel>
-                  <input id="title-name" value={form.name} onChange={(event) => updateForm('name', event.target.value)} placeholder="e.g. The Shape of an Afternoon" data-testid="input-title-name" />
-                </div>
-                <div className="studio-fields-two">
-                  <div className="studio-field">
-                    <FieldLabel htmlFor="content-type">Content type</FieldLabel>
-                    <div className="studio-select-wrap"><select id="content-type" value={form.type} onChange={(event) => updateForm('type', event.target.value)} data-testid="select-content-type"><option value="film">Film</option><option value="series">Series</option></select><ChevronDown size={14} /></div>
-                  </div>
-                  <div className="studio-field">
-                    <FieldLabel htmlFor="publish-status">Publishing status</FieldLabel>
-                    <div className="studio-select-wrap"><select id="publish-status" value={form.status} onChange={(event) => updateForm('status', event.target.value)} data-testid="select-publish-status"><option value="draft">Draft</option><option value="published">Published</option></select><ChevronDown size={14} /></div>
-                  </div>
-                </div>
-                <div className="studio-field">
-                  <FieldLabel htmlFor="description">Description</FieldLabel>
-                  <textarea id="description" value={form.description} onChange={(event) => updateForm('description', event.target.value)} rows={4} placeholder="Give the viewer a reason to stay with it." data-testid="input-description" />
-                  <span className="studio-character-count">{form.description.length} / 240</span>
-                </div>
-                <div className="studio-fields-three">
-                  <div className="studio-field"><FieldLabel htmlFor="release-year">Year</FieldLabel><input id="release-year" type="number" min="1888" max="2100" value={form.year} onChange={(event) => updateForm('year', event.target.value)} placeholder="2025" data-testid="input-year" /></div>
-                  <div className="studio-field"><FieldLabel htmlFor="content-rating">Rating</FieldLabel><input id="content-rating" value={form.rating} onChange={(event) => updateForm('rating', event.target.value)} placeholder="PG-13" data-testid="input-rating" /></div>
-                  <div className="studio-field"><FieldLabel htmlFor="duration">Duration</FieldLabel><input id="duration" value={form.duration} onChange={(event) => updateForm('duration', event.target.value)} placeholder="1h 42m" data-testid="input-duration" /></div>
-                </div>
-                <div className="studio-field">
-                  <FieldLabel htmlFor="genres" optional>Genres</FieldLabel>
-                  <input id="genres" value={form.genres} onChange={(event) => updateForm('genres', event.target.value)} placeholder="Drama, Tender, World cinema" data-testid="input-genres" />
-                  <span className="studio-help-text">Separate genres with commas.</span>
-                </div>
-                <div className="studio-form-actions">
-                  <button type="button" onClick={resetForm} className="studio-reset-button" data-testid="button-reset-form">Clear form</button>
-                  <button type="submit" className="studio-submit-button" data-testid="button-add-title"><Plus size={16} /> Add to catalogue</button>
-                </div>
-                {notice && <p className="studio-form-notice" role="status" data-testid="status-form-notice">{notice}</p>}
-              </form>
-            </section>
-
-            <section id="catalogue" className="studio-panel studio-catalog-panel reveal reveal-delay-3">
-              <div className="studio-panel-heading">
-                <div><p className="mono studio-eyebrow">02 / Catalogue</p><h2>Current index</h2></div>
-                <button type="button" onClick={() => { setQuery(''); setFilter('all'); }} className="studio-icon-button" aria-label="Reset catalogue filters" data-testid="button-reset-catalogue"><ListFilter size={16} /></button>
-              </div>
-              <div className="studio-catalog-toolbar">
-                <label className="studio-search">
-                  <Search size={15} />
-                  <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search titles, genres..." aria-label="Search catalogue" data-testid="input-catalogue-search" />
-                </label>
-                <div className="studio-filter-tabs" role="group" aria-label="Filter catalogue by status">
-                  {(['all', 'published', 'draft'] as const).map((item) => <button key={item} type="button" onClick={() => setFilter(item)} className={filter === item ? 'studio-filter-active' : ''} aria-pressed={filter === item} data-testid={`button-filter-${item}`}>{item === 'all' ? 'All' : item}</button>)}
-                </div>
-              </div>
-              <div className="studio-catalog-meta"><span className="mono">{filteredCatalog.length} of {catalog.length} titles</span><span className="mono">Last local change / {formatDateLabel()}</span></div>
-              <div className="studio-catalog-list">
-                {filteredCatalog.length ? filteredCatalog.map((entry) => <CatalogRow key={entry.id} entry={entry} onStatusChange={(id, status) => { setCatalog((current) => current.map((item) => item.id === id ? { ...item, status } : item)); setNotice(`Status updated to ${status}.`); }} onRemove={setConfirming} />) : <EmptyCatalog filtered={Boolean(query || filter !== 'all')} onReset={() => { setQuery(''); setFilter('all'); }} />}
-              </div>
-            </section>
-          </div>
-        </main>
-      </div>
-
-      {confirming && (
-        <div className="studio-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="remove-title">
-          <div className="studio-confirm-card">
-            <button type="button" className="studio-confirm-close studio-icon-button" onClick={() => setConfirming(null)} aria-label="Close remove confirmation" data-testid="button-close-remove"><X size={15} /></button>
-            <div className="studio-empty-mark"><Trash2 size={20} strokeWidth={1.3} /></div>
-            <p className="mono studio-eyebrow">Remove transmission</p>
-            <h2 id="remove-title">Take {confirming.name} off the index?</h2>
-            <p>This only removes the title from this local workspace. You can stage it again later.</p>
-            <div className="studio-confirm-actions"><button type="button" onClick={() => setConfirming(null)} className="studio-reset-button" data-testid="button-cancel-remove">Keep title</button><button type="button" onClick={() => removeEntry(confirming)} className="studio-danger-button" data-testid="button-confirm-remove">Remove title</button></div>
+            <span className="hidden items-center gap-2 text-[10px] uppercase tracking-[.16em] text-[#8d95a2] sm:flex">
+              <span className={`h-1.5 w-1.5 rounded-full ${apiOnline === true ? 'bg-emerald-400' : apiOnline === false ? 'bg-rose-400' : 'bg-[#9ca3af]'}`} /> {apiOnline === true ? 'API online' : apiOnline === false ? 'API unavailable' : 'Checking API'}
+            </span>
+            <button type="button" onClick={() => void refresh()} disabled={loading} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs text-[#dedbd2] transition hover:border-[#d8b77b]/50 disabled:opacity-50" data-testid="button-refresh-dashboard">
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
+            </button>
+            <Link href="/" className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#d8b77b] px-3 text-xs font-semibold text-[#17150f] no-underline transition hover:bg-[#e6c991]" data-testid="link-return-public">
+              <ArrowLeft size={13} /> <span className="hidden sm:inline">Cinema</span>
+            </Link>
           </div>
         </div>
-      )}
-      <div className="studio-mobile-footer"><Link href="/" data-testid="link-mobile-return"><ArrowLeft size={14} /> Return to cinema</Link></div>
+      </header>
+
+      <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-9 sm:px-8 sm:pt-12">
+        <section className="mb-9 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+          <div>
+            <p className="mono text-[10px] uppercase tracking-[.25em] text-[#d8b77b]">Control room / System overview</p>
+            <h1 className="mt-3 display text-4xl font-semibold tracking-[-.055em] text-[#f0eee7] sm:text-5xl">Media operations<span className="text-[#d8b77b]">.</span></h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#9299a6]">Monitor the live catalogue, media index, and local streaming services. Media is ingested directly into the server; this dashboard does not upload or move files.</p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[#9299a6]">
+            <Activity size={15} className="text-[#d8b77b]" />
+            {loading ? 'Refreshing live metrics…' : lastUpdated ? `Updated ${new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Not yet refreshed'}
+          </div>
+        </section>
+
+        {error && (
+          <div role="alert" className="mb-6 flex items-start gap-3 rounded-lg border border-amber-400/20 bg-amber-400/[.06] p-4 text-sm text-amber-100">
+            <ShieldAlert size={17} className="mt-0.5 shrink-0" /> {error}
+          </div>
+        )}
+
+        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Catalogue metrics">
+          <MetricCard label="Playable titles" value={availableMedia?.titles ?? null} detail={`${titles?.total ?? '—'} catalogue records in the database`} icon={Layers3} />
+          <MetricCard label="Playable films" value={availableMedia?.films ?? null} detail="Published films with a real local media file" icon={Film} />
+          <MetricCard label="Playable series" value={availableMedia?.series ?? null} detail="Published series with at least one existing episode file" icon={Tv} accent="text-[#b9d58b]" />
+          <MetricCard label="Media asset records" value={media?.assets ?? null} detail={media ? `${numberFormat.format(media.sources)} registered playback sources` : 'Awaiting database metrics'} icon={Video} accent="text-[#9bc8d7]" />
+        </section>
+
+        <section className="mt-5 grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
+          <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">01 / Infrastructure</p>
+                <h2 className="mt-2 display text-xl font-semibold">Service status</h2>
+              </div>
+              <Server size={19} className="text-[#aab1bd]" />
+            </div>
+            <div className="mt-3">
+              <StatusLine label="Cypher-Stream API" detail="Health endpoint responds to live requests" online={apiOnline} />
+              <StatusLine label="PostgreSQL catalogue" detail="Database-backed metrics query" online={databaseOnline} />
+              <StatusLine label="Playable media index" detail="Catalogue request filters for existing local media files" online={catalogOnline} />
+              <StatusLine
+                label="Automatic media scanner"
+                detail={scanner?.available
+                  ? `Timer ${scanner.timer?.active ? 'active' : 'inactive'} · Last result: ${scanner.lastRun?.result ?? 'unknown'}`
+                  : 'Live systemd status unavailable'}
+                online={scanner?.available ? Boolean(scanner.timer?.active) : null}
+              />
+            </div>
+            <p className="mt-4 text-[10px] leading-5 text-[#737b89]">Scanner information is read live from systemd and the service journal. This dashboard does not start, stop, or trigger scans.</p>
+          </div>
+
+          <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">02 / Media index</p>
+                <h2 className="mt-2 display text-xl font-semibold">Asset integrity</h2>
+              </div>
+              <Database size={19} className="text-[#aab1bd]" />
+            </div>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                <p className="text-xs text-[#858b99]">Registered sources</p>
+                <p className="mt-2 display text-3xl text-[#f0eee7]">{media ? numberFormat.format(media.sources) : '—'}</p>
+              </div>
+              <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                <p className="text-xs text-[#858b99]">Assets without source</p>
+                <p className={`mt-2 display text-3xl ${media && media.assetsWithoutSource > 0 ? 'text-amber-300' : 'text-[#f0eee7]'}`}>{media ? numberFormat.format(media.assetsWithoutSource) : '—'}</p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-start gap-3 rounded-lg border border-white/[.07] p-4">
+              <CheckCircle2 size={17} className={!media ? 'mt-0.5 text-[#858b99]' : media.assetsWithoutSource === 0 ? 'mt-0.5 text-emerald-300' : 'mt-0.5 text-amber-300'} />
+              <div>
+                <p className="text-sm font-medium text-[#e7e5dd]">{!media ? 'Media integrity unknown' : media.assetsWithoutSource === 0 ? 'All indexed assets have a source record' : 'Some assets need attention'}</p>
+                <p className="mt-1 text-xs leading-5 text-[#858b99]">These figures come from the PostgreSQL media asset and video source records.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-5 rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">03 / Scanner telemetry</p>
+              <h2 className="mt-2 display text-xl font-semibold">Automatic scan history</h2>
+              <p className="mt-2 text-xs leading-5 text-[#858b99]">Live timer schedule, most recent service execution and scanner summary from the system journal.</p>
+            </div>
+            <span className={`rounded-full border px-3 py-1.5 text-[10px] uppercase tracking-wider ${scanner?.available && scanner.timer?.active ? 'border-emerald-400/20 bg-emerald-400/[.07] text-emerald-300' : 'border-amber-400/20 bg-amber-400/[.07] text-amber-200'}`}>
+              {scanner?.available ? (scanner.timer?.active ? 'Timer active' : 'Timer inactive') : 'Telemetry unavailable'}
+            </span>
+          </div>
+          {scanner?.available ? (
+            <>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Last completed</p>
+                  <p className="mt-2 text-sm font-medium text-[#e9e7df]">{scanner.lastRun?.finishedAt ?? 'No completed run recorded'}</p>
+                </div>
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Next scheduled run</p>
+                  <p className="mt-2 text-sm font-medium text-[#e9e7df]">{scanner.timer?.nextRun ?? 'Not scheduled'}</p>
+                </div>
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Last execution</p>
+                  <p className={`mt-2 text-sm font-medium ${scanner.lastRun?.successful ? 'text-emerald-300' : 'text-amber-200'}`}>{scanner.lastRun?.result ?? 'Unknown'}{scanner.lastRun?.exitCode !== null && scanner.lastRun?.exitCode !== undefined ? ` · exit ${scanner.lastRun.exitCode}` : ''}</p>
+                </div>
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Files processed</p>
+                  <p className="mt-2 display text-2xl text-[#f0eee7]">{scanner.lastRun?.counts?.processed == null ? '—' : numberFormat.format(scanner.lastRun.counts.processed)}</p>
+                </div>
+              </div>
+              {scanner.lastRun?.counts && (
+                <div className="mt-4 flex flex-wrap gap-2 text-[10px] text-[#aab1bd]">
+                  {(['discovered', 'existing_titles', 'new_titles', 'recent', 'review', 'failed'] as const).map((key) => (
+                    <span key={key} className="rounded-md border border-white/[.08] px-2.5 py-1.5">{key.replaceAll('_', ' ')}: {numberFormat.format(scanner.lastRun?.counts?.[key] ?? 0)}</span>
+                  ))}
+                </div>
+              )}
+              {scanner.lastRun?.summary && <p className="mt-3 break-words font-mono text-[10px] leading-5 text-[#8e98a7]">{scanner.lastRun.summary}</p>}
+              {scanner.recentFailures && scanner.recentFailures.length > 0 && (
+                <div className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[.04] p-4">
+                  <p className="text-xs font-medium text-amber-200">Recent scanner warnings or failures</p>
+                  {scanner.recentFailures.map((line, index) => <p key={index} className="mt-2 break-words text-[10px] leading-5 text-[#c1a98a]">{line}</p>)}
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="mt-5 rounded-lg border border-amber-400/20 bg-amber-400/[.04] p-4 text-xs leading-5 text-amber-100">
+              {scanner?.error ?? 'Live scanner telemetry is not available.'} {scanner?.detail ?? 'Check systemd and journal permissions for the API service account.'}
+            </p>
+          )}
+        </section>
+
+        <section className="mt-5 grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
+          <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">04 / Catalogue</p>
+                <h2 className="mt-2 display text-xl font-semibold">Recently indexed titles</h2>
+              </div>
+              <FolderOpen size={19} className="text-[#aab1bd]" />
+            </div>
+            <div className="mt-5 divide-y divide-white/[.07]">
+              {recentTitles.map((item) => (
+                <article key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="h-[58px] w-11 shrink-0 overflow-hidden rounded bg-[#252b36]">
+                    {item.posterUrl ? <img src={item.posterUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-[#7e8794]">{item.mediaType === 'series' ? <Tv size={16} /> : <Clapperboard size={16} />}</div>}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-[#e8e6df]">{item.name}</p>
+                    <p className="mt-1 text-[10px] uppercase tracking-wider text-[#7f8794]">{item.mediaType} {item.releaseYear ? `· ${item.releaseYear}` : ''}</p>
+                  </div>
+                  <span className={`shrink-0 text-[10px] ${(item.hasPlaybackSource ?? Boolean(item.sourceUrl)) ? 'text-emerald-300' : 'text-amber-300'}`}>{(item.hasPlaybackSource ?? Boolean(item.sourceUrl)) ? (item.mediaType === 'series' ? 'Episode file present' : 'Media file present') : 'No media file'}</span>
+                </article>
+              ))}
+              {!loading && recentTitles.length === 0 && <p className="py-8 text-center text-xs text-[#858b99]">{catalogError ? 'The live catalogue could not be loaded.' : 'No playable media files are currently available.'}</p>}
+              {loading && <p className="py-8 text-center text-xs text-[#858b99]">Loading catalogue…</p>}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">05 / Ingestion</p>
+                <h2 className="mt-2 display text-xl font-semibold">Bring media in</h2>
+              </div>
+              <HardDrive size={19} className="text-[#aab1bd]" />
+            </div>
+            <p className="mt-4 text-xs leading-5 text-[#9299a6]">Copy media directly into the server’s media directory with rsync. The scheduled scanner discovers and indexes stable files automatically.</p>
+            <div className="mt-4 rounded-lg border border-white/[.08] bg-[#090c12] p-4">
+              <p className="mono mb-2 text-[9px] uppercase tracking-[.16em] text-[#7d8794]">Configured server media directory</p>
+              <code className="block break-all text-[11px] leading-5 text-[#d8c28f]">{mediaDirectory ?? 'Unavailable until the API responds'}</code>
+            </div>
+            <div className="mt-3 grid gap-3 rounded-lg border border-white/[.08] bg-[#090c12] p-4">
+              <label className="grid gap-1.5 text-[10px] text-[#aab1bd]">
+                Source folder on this computer
+                <input value={sourceDirectory} onChange={(event) => { setSourceDirectory(event.target.value); setCopyFeedback(''); }} placeholder="/path/to/your/media/" className="min-w-0 rounded-md border border-white/10 bg-[#11151d] px-3 py-2 text-xs text-[#e8e6df] outline-none focus:border-[#d8b77b]/60" data-testid="input-rsync-source" />
+              </label>
+              <label className="grid gap-1.5 text-[10px] text-[#aab1bd]">
+                SSH destination (user@host)
+                <input value={sshDestination} onChange={(event) => { setSshDestination(event.target.value); setCopyFeedback(''); }} placeholder="cipher@server-address" className="min-w-0 rounded-md border border-white/10 bg-[#11151d] px-3 py-2 text-xs text-[#e8e6df] outline-none focus:border-[#d8b77b]/60" data-testid="input-rsync-destination" />
+              </label>
+              <div className="mb-1 flex items-center gap-2 text-[9px] uppercase tracking-[.16em] text-[#7d8794]">
+                <ArrowDownToLine size={12} /> Generated transfer command
+              </div>
+              {rsyncCommand ? (
+                <>
+                  <code className="block break-all text-[10px] leading-5 text-[#d2d7df]">{rsyncCommand}</code>
+                  <button type="button" onClick={() => void copyRsyncCommand()} className="w-fit rounded-md border border-white/10 px-3 py-2 text-[10px] text-[#d8b77b] transition hover:border-[#d8b77b]/50" data-testid="button-copy-rsync">Copy command</button>
+                </>
+              ) : (
+                <p className="text-[10px] leading-5 text-[#7d8794]">Enter your source folder and SSH destination to generate a command for the configured server directory.</p>
+              )}
+              {copyFeedback && <p role="status" className="text-[10px] text-[#c4e56b]">{copyFeedback}</p>}
+              {sshDestination.trim() && !validSshDestination && <p className="text-[10px] text-amber-200">Use the format user@host without spaces.</p>}
+            </div>
+            <div className="mt-4 flex items-start gap-2 text-[10px] leading-5 text-[#858b99]">
+              <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-300" />
+              No browser upload, duplicate staging folder, or manual scan button. Keep using the terminal workflow.
+            </div>
+          </div>
+        </section>
+
+        <footer className="mt-8 flex flex-col gap-2 border-t border-white/[.07] pt-5 text-[10px] text-[#6f7785] sm:flex-row sm:items-center sm:justify-between">
+          <span className="mono uppercase tracking-[.14em]">Cypher-Stream Local / Operations</span>
+          <span>Read-only dashboard · Media stays on your server</span>
+        </footer>
+      </main>
     </div>
   );
 }

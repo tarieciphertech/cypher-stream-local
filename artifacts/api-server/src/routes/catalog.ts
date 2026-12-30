@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { and, asc, countDistinct, desc, eq, ilike, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import { CatalogResponse, CatalogTitleDetail } from "@workspace/api-zod";
 import { getDb, episodes, genres, mediaAssets, seasons, titleGenres, titles, videoSources } from "@workspace/db";
 
@@ -20,6 +20,28 @@ const resolveLocalMediaSource = (sourceUrl: string) => {
   const resolved = path.resolve(mediaRoot, relative);
   if (resolved !== mediaRoot && !resolved.startsWith(`${mediaRoot}${path.sep}`)) return null;
   return resolved;
+};
+
+const isAvailableLocalMediaSource = (sourceUrl: string) => {
+  try {
+    const filePath = resolveLocalMediaSource(sourceUrl);
+    if (!filePath) return false;
+
+    // Resolve symlinks as well as ".." segments: a catalogue source must stay
+    // inside MEDIA_ROOT, not merely have a path that appears to be inside it.
+    const realRoot = fs.realpathSync(mediaRoot);
+    const realFile = fs.realpathSync(filePath);
+    const relative = path.relative(realRoot, realFile);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+
+    const stat = fs.statSync(realFile);
+    if (!stat.isFile() || stat.size <= 0) return false;
+    fs.accessSync(realFile, fs.constants.R_OK);
+    return true;
+  } catch {
+    // Missing, unreadable, malformed or stale sources are unavailable.
+    return false;
+  }
 };
 
 const getStreamInfo = (inputPath: string) =>
@@ -295,6 +317,86 @@ router.get("/playback/titles/:titleId", async (req, res) => {
   }
 });
 
+
+router.get("/admin/overview", async (req, res) => {
+  try {
+    const db = getDb();
+    const [
+      totalTitles,
+      publishedTitles,
+      draftTitles,
+      archivedTitles,
+      films,
+      series,
+      mediaAssetCount,
+      sourceCount,
+      assetsWithoutSource,
+    ] = await Promise.all([
+      db.select({ value: count() }).from(titles),
+      db.select({ value: count() }).from(titles).where(eq(titles.status, "published")),
+      db.select({ value: count() }).from(titles).where(eq(titles.status, "draft")),
+      db.select({ value: count() }).from(titles).where(eq(titles.status, "archived")),
+      db.select({ value: count() }).from(titles).where(eq(titles.mediaType, "film")),
+      db.select({ value: count() }).from(titles).where(eq(titles.mediaType, "series")),
+      db.select({ value: count() }).from(mediaAssets),
+      db.select({ value: count() }).from(videoSources),
+      db.select({ value: count() })
+        .from(mediaAssets)
+        .leftJoin(videoSources, eq(videoSources.mediaAssetId, mediaAssets.id))
+        .where(isNull(videoSources.id)),
+    ]);
+
+    const availableSourceRows = await db
+      .select({
+        titleId: titles.id,
+        mediaType: titles.mediaType,
+        sourceUrl: videoSources.sourceUrl,
+      })
+      .from(mediaAssets)
+      .innerJoin(videoSources, eq(videoSources.mediaAssetId, mediaAssets.id))
+      .leftJoin(episodes, eq(episodes.id, mediaAssets.episodeId))
+      .leftJoin(seasons, eq(seasons.id, episodes.seasonId))
+      .innerJoin(titles, or(
+        eq(titles.id, mediaAssets.titleId),
+        eq(titles.id, seasons.titleId),
+      ))
+      .where(eq(titles.status, "published"));
+
+    const availableMedia = new Map<string, "film" | "series">();
+    for (const row of availableSourceRows) {
+      if (isAvailableLocalMediaSource(row.sourceUrl)) {
+        availableMedia.set(row.titleId, row.mediaType as "film" | "series");
+      }
+    }
+
+    res.json({
+      availableMedia: {
+        titles: availableMedia.size,
+        films: [...availableMedia.values()].filter((type) => type === "film").length,
+        series: [...availableMedia.values()].filter((type) => type === "series").length,
+      },
+      titles: {
+        total: Number(totalTitles[0]?.value ?? 0),
+        published: Number(publishedTitles[0]?.value ?? 0),
+        drafts: Number(draftTitles[0]?.value ?? 0),
+        archived: Number(archivedTitles[0]?.value ?? 0),
+        films: Number(films[0]?.value ?? 0),
+        series: Number(series[0]?.value ?? 0),
+      },
+      media: {
+        assets: Number(mediaAssetCount[0]?.value ?? 0),
+        sources: Number(sourceCount[0]?.value ?? 0),
+        assetsWithoutSource: Number(assetsWithoutSource[0]?.value ?? 0),
+      },
+      mediaDirectory: mediaRoot,
+      checkedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    req.log.error({ err: error }, "admin overview request failed");
+    res.status(503).json({ error: "Admin overview is temporarily unavailable" });
+  }
+});
+
 router.get("/catalog", async (req, res) => {
   try {
     const db = getDb();
@@ -324,15 +426,7 @@ router.get("/catalog", async (req, res) => {
       .leftJoin(titleGenres, eq(titleGenres.titleId, titles.id))
       .leftJoin(genres, eq(genres.id, titleGenres.genreId))
       .where(whereClause)
-      .orderBy(desc(titles.featured), desc(titles.updatedAt), asc(titles.name))
-      .limit(10_000);
-
-    const totalRows = await db
-      .select({ count: countDistinct(titles.id) })
-      .from(titles)
-      .leftJoin(titleGenres, eq(titleGenres.titleId, titles.id))
-      .leftJoin(genres, eq(genres.id, titleGenres.genreId))
-      .where(whereClause);
+.orderBy(desc(titles.featured), desc(titles.updatedAt), asc(titles.name));
 
     const grouped = new Map<string, CatalogResponse["items"][number]>();
     for (const row of rows) {
@@ -354,6 +448,7 @@ router.get("/catalog", async (req, res) => {
         badge: row.title.badge,
         genres: [],
         sourceUrl: null,
+        hasPlaybackSource: false,
       };
       if (row.genre && !mapped.genres.some((item) => item.id === row.genre!.id)) {
         mapped.genres.push({ id: row.genre.id, slug: row.genre.slug, name: row.genre.name });
@@ -363,25 +458,43 @@ router.get("/catalog", async (req, res) => {
 
     if (grouped.size) {
       const sourceRows = await db
-        .select({ titleId: mediaAssets.titleId, sourceUrl: videoSources.sourceUrl })
+        .select({
+          titleId: mediaAssets.titleId,
+          episodeTitleId: seasons.titleId,
+          sourceUrl: videoSources.sourceUrl,
+        })
         .from(mediaAssets)
         .innerJoin(videoSources, eq(videoSources.mediaAssetId, mediaAssets.id))
-        .where(or(...[...grouped.keys()].map((id) => eq(mediaAssets.titleId, id))))
+        .leftJoin(episodes, eq(episodes.id, mediaAssets.episodeId))
+        .leftJoin(seasons, eq(seasons.id, episodes.seasonId))
+        .where(or(...[...grouped.keys()].map((id) =>
+          or(eq(mediaAssets.titleId, id), eq(seasons.titleId, id)),
+        )))
         .orderBy(desc(videoSources.isDefault));
 
       for (const row of sourceRows) {
-        if (row.titleId === null) continue;
-        const mapped = grouped.get(row.titleId);
-        const sourceUrl = row.sourceUrl;
-        if (mapped && !mapped.sourceUrl && sourceUrl !== null) mapped.sourceUrl = sourceUrl;
+        // A database row is not proof that the media still exists. Only expose
+        // local, non-empty files that the playback route can actually serve.
+        if (!isAvailableLocalMediaSource(row.sourceUrl)) continue;
+
+        // Films link assets directly to titles; series link assets through episodes and seasons.
+        const ownerTitleId = row.titleId ?? row.episodeTitleId;
+        if (!ownerTitleId) continue;
+        const mapped = grouped.get(ownerTitleId);
+        if (!mapped) continue;
+        mapped.hasPlaybackSource = true;
+        // Preserve sourceUrl's title-level meaning; episode sources only
+        // contribute to the aggregate availability flag for a series.
+        if (row.titleId && !mapped.sourceUrl) mapped.sourceUrl = row.sourceUrl;
       }
     }
 
-    const pagedItems = [...grouped.values()].slice(offset, offset + limit);
+    const availableItems = [...grouped.values()].filter((item) => item.hasPlaybackSource);
+    const pagedItems = availableItems.slice(offset, offset + limit);
 
     const response = CatalogResponse.parse({
       items: pagedItems,
-      total: Number(totalRows[0]?.count ?? 0),
+      total: availableItems.length,
       limit,
       offset,
     });
@@ -437,10 +550,17 @@ router.get("/titles/:id", async (req, res) => {
       .where(eq(seasons.titleId, req.params.id))
       .orderBy(desc(videoSources.isDefault));
 
-    const titleSourceUrl = titleSourceRows[0]?.source.sourceUrl ?? null;
+    const titleSourceUrl = titleSourceRows
+      .map((row) => row.source.sourceUrl)
+      .find(isAvailableLocalMediaSource) ?? null;
     const episodeSourceUrls = new Map<string, string>();
     for (const row of episodeSourceRows) {
-      if (!episodeSourceUrls.has(row.episode.id)) episodeSourceUrls.set(row.episode.id, row.source.sourceUrl);
+      if (
+        !episodeSourceUrls.has(row.episode.id) &&
+        isAvailableLocalMediaSource(row.source.sourceUrl)
+      ) {
+        episodeSourceUrls.set(row.episode.id, row.source.sourceUrl);
+      }
     }
 
     const seasonMap = new Map<string, CatalogTitleDetail["seasons"][number]>();
@@ -452,7 +572,7 @@ router.get("/titles/:id", async (req, res) => {
         synopsis: row.season.synopsis,
         episodes: [],
       };
-      if (row.episode) {
+      if (row.episode && episodeSourceUrls.has(row.episode.id)) {
         season.episodes.push({
           id: row.episode.id,
           episodeNumber: row.episode.episodeNumber,
@@ -464,6 +584,16 @@ router.get("/titles/:id", async (req, res) => {
         });
       }
       seasonMap.set(row.season.id, season);
+    }
+
+    const availableSeasons = [...seasonMap.values()].filter((season) => season.episodes.length > 0);
+    if (first.title.mediaType === "film" && !titleSourceUrl) {
+      res.status(404).json({ error: "Playable media not found" });
+      return;
+    }
+    if (first.title.mediaType === "series" && availableSeasons.length === 0) {
+      res.status(404).json({ error: "Playable episodes not found" });
+      return;
     }
 
     const response = CatalogTitleDetail.parse({
@@ -484,7 +614,7 @@ router.get("/titles/:id", async (req, res) => {
       badge: first.title.badge,
       genres: genreList,
       sourceUrl: titleSourceUrl,
-      seasons: [...seasonMap.values()],
+      seasons: availableSeasons,
     });
 
     res.json(response);
