@@ -44,7 +44,7 @@ router.get("/admin/scanner-status", async (_req, res) => {
       : null;
     const timerAvailable = timer.LoadState === "loaded";
     const timerActive = timer.ActiveState === "active";
-    const timerListFields = timerListOutput.trim().split(/\\s+/);
+    const timerListFields = timerListOutput.trim().split(/\s+/);
     const listedNextRun = timerListFields.length >= 4 && timerListFields[0] !== "n/a" && timerListFields[0] !== "-"
       ? timerListFields.slice(0, 4).join(" ")
       : null;
@@ -74,7 +74,7 @@ router.get("/admin/scanner-status", async (_req, res) => {
         counts: summaryValues,
       },
       recentFailures: journal.split("\n")
-        .filter((line) => /failed|error|exception|ffprobe/i.test(line))
+        .filter((line) => /(?:\\bfailed\\b(?!\\s*=\\s*0\\b)|\\berror\\b|\\bexception\\b|\\bffprobe\\b)/i.test(line))
         .slice(-5),
       checkedAt: new Date().toISOString(),
     });
