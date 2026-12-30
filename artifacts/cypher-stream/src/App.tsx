@@ -40,7 +40,6 @@ const navItems: { key: NavKey; label: string; icon: typeof Home }[] = [
 ];
 
 const savedListKey = 'cypher-saved-titles';
-const savedListKey = 'cypher-saved-titles';
 
 type CatalogGenre = { id: string; slug: string; name: string };
 type CatalogTitle = {
@@ -876,7 +875,7 @@ function TitleDetailPage() {
       </header>
       <main className="title-page">
         <section className="title-page-hero">
-          <div className="title-page-art" style={{ backgroundImage: title.backdrop ? `url(${title.backdrop}), ${posterFallback(title.name, title.accent)}` : posterFallback(title.name, title.accent) }} />
+          <div className="title-page-art" style={title.backdrop ? { backgroundImage: `url(${title.backdrop})` } : undefined} />
           <div className="title-page-overlay" />
           <div className="title-page-copy">
             <p className="mono detail-kicker">{title.type === 'series' ? 'Series transmission' : 'Feature transmission'}</p>
