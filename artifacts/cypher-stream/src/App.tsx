@@ -673,7 +673,7 @@ function BrowseSurface() {
                   </div>
                   {homeHeroTitle.description && <p className="home-hero-description">{homeHeroTitle.description}</p>}
                   <div className="home-hero-actions">
-                    <button type="button" onClick={() => openWatch(homeHeroTitle)} data-testid="button-featured-play" className="home-hero-play"><Play size={14} fill="currentColor" /> {homeHeroTitle.progress > 0 ? 'Resume watching' : 'Play now'}</button>
+                    <button type="button" onClick={() => openWatch(homeHeroTitle)} data-testid="button-featured-play" className="home-hero-play"><Play size={14} fill="currentColor" /> {(homeHeroTitle.progress ?? 0) > 0 ? 'Resume watching' : 'Play now'}</button>
                     <button type="button" onClick={() => openTitle(homeHeroTitle)} data-testid="button-featured-details" className="home-hero-details"><Info size={14} /> View details</button>
                     <span className="home-hero-local-note"><Check size={12} /> Available on this server</span>
                   </div>
