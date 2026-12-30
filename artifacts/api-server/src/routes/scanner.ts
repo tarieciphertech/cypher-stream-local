@@ -25,9 +25,10 @@ const parseProperties = (output: string) =>
 
 router.get("/admin/scanner-status", async (_req, res) => {
   try {
-    const [timerOutput, serviceOutput, journal] = await Promise.all([
+    const [timerOutput, timerListOutput, serviceOutput, journal] = await Promise.all([
       runSystemCommand("systemctl", ["show", scannerTimer, "--no-pager",
         "--property=LoadState,ActiveState,SubState,NextElapseUSecRealtime"]),
+      runSystemCommand("systemctl", ["list-timers", "--all", "--no-legend", "--no-pager", scannerTimer]),
       runSystemCommand("systemctl", ["show", scannerService, "--no-pager",
         "--property=LoadState,ActiveState,SubState,Result,ExecMainStatus,ExecMainStartTimestamp,ExecMainExitTimestamp"]),
       runSystemCommand("journalctl", ["-u", scannerService, "-n", "300", "--no-pager", "-o", "short-iso"]),
@@ -43,6 +44,13 @@ router.get("/admin/scanner-status", async (_req, res) => {
       : null;
     const timerAvailable = timer.LoadState === "loaded";
     const timerActive = timer.ActiveState === "active";
+    const timerListFields = timerListOutput.trim().split(/\\s+/);
+    const listedNextRun = timerListFields.length >= 4 && timerListFields[0] !== "n/a" && timerListFields[0] !== "-"
+      ? timerListFields.slice(0, 4).join(" ")
+      : null;
+    const propertyNextRun = timer.NextElapseUSecRealtime && timer.NextElapseUSecRealtime !== "n/a"
+      ? timer.NextElapseUSecRealtime
+      : null;
     const serviceAvailable = service.LoadState === "loaded";
     const lastResult = service.Result || "unknown";
     const lastExitCode = service.ExecMainStatus === "n/a" ? null : Number(service.ExecMainStatus);
@@ -52,8 +60,7 @@ router.get("/admin/scanner-status", async (_req, res) => {
       timer: {
         active: timerActive,
         state: timer.ActiveState || "unknown",
-        nextRun: timer.NextElapseUSecRealtime && timer.NextElapseUSecRealtime !== "n/a"
-          ? timer.NextElapseUSecRealtime : null,
+        nextRun: propertyNextRun ?? listedNextRun,
       },
       lastRun: {
         startedAt: service.ExecMainStartTimestamp && service.ExecMainStartTimestamp !== "n/a"
