@@ -390,7 +390,7 @@ function DetailPanel({ title, isSaved, onClose, onPlay, onToggleSaved }: { title
             <p className="mono detail-kicker">{title.type === 'series' ? 'Series transmission' : 'Feature transmission'}</p>
             <h2 className="display detail-title">{title.name}</h2>
             <div className="detail-meta">
-              <span className="detail-signal">{title.rating}</span><span>{title.year}</span><span>{title.duration}</span>
+              <span className="detail-signal">{title.rating}</span>{title.year > 0 && <span>{title.year}</span>}<span>{title.duration}</span>
               {title.genres.slice(0, 3).map((genre) => <span key={genre}>{genre}</span>)}
             </div>
           </div>
@@ -825,7 +825,7 @@ function TitleDetailPage() {
       name: title.name,
       description,
       image: title.poster ? [title.poster] : undefined,
-      dateCreated: String(title.year),
+      dateCreated: title.year > 0 ? String(title.year) : undefined,
       genre: title.genres,
       url: window.location.origin + canonical,
     });
@@ -854,7 +854,7 @@ function TitleDetailPage() {
           <div className="title-page-copy">
             <p className="mono detail-kicker">{title.type === 'series' ? 'Series transmission' : 'Feature transmission'}</p>
             <h1 className="display title-page-name">{title.name}</h1>
-            <div className="detail-meta"><span className="detail-signal">{title.rating}</span><span>{title.year}</span><span>{title.duration}</span>{title.genres.slice(0, 4).map((genre) => <span key={genre}>{genre}</span>)}</div>
+            <div className="detail-meta"><span className="detail-signal">{title.rating}</span>{title.year > 0 && <span>{title.year}</span>}<span>{title.duration}</span>{title.genres.slice(0, 4).map((genre) => <span key={genre}>{genre}</span>)}</div>
             <p className="title-page-description">{title.description}</p>
             <div className="detail-actions">
               <button type="button" onClick={play} className="focus-ring detail-play"><Play size={14} fill="currentColor" /> {progress > 0 ? 'Resume' : 'Play now'}</button>
