@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -38,7 +38,10 @@ async function isPresentMedia(storageKey) {
   const filePath = resolveMediaPath(storageKey);
   if (!filePath) return false;
   try {
-    const info = await stat(filePath);
+    const [realRoot, realFile] = await Promise.all([realpath(mediaRoot), realpath(filePath)]);
+    const relative = path.relative(realRoot, realFile);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+    const info = await stat(realFile);
     return info.isFile() && info.size > 0;
   } catch {
     return false;
