@@ -11,12 +11,12 @@ const helpTopics = [
     answer: "Copy supported video files into the configured media directory on the Cypher-Stream server. The automatic scanner checks the library on its schedule; this interface does not upload files or start scans manually.",
   },
   {
-    question: "Which video formats are scanned?",
-    answer: "The scanner recognises MP4, MKV, WEBM, MOV, AVI, M4V, TS and M2TS files. Empty files and files that are still changing are not imported as ready media.",
+    question: "Why might a new file not appear immediately?",
+    answer: "A file is not listed until the scanner discovers it, confirms that it is stable, and can inspect it as video media. Review the latest scan summary and review queue in Operations for the reason a file was skipped.",
   },
   {
-    question: "Why might a new file not appear immediately?",
-    answer: "The scanner runs on a 30-minute schedule and uses a stability window before processing new files. Check the file location and format, then review the latest scanner run in Operations.",
+    question: "Why is a file in the review queue?",
+    answer: "The scanner may be unable to identify the title or episode from its folder and filename, or media inspection may fail. Use clear title and release-year folders for films and season folders with episode numbering for series. Check the review reason in Operations before changing catalogue records.",
   },
   {
     question: "Where is My List stored?",
