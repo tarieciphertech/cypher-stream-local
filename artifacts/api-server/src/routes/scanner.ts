@@ -74,7 +74,7 @@ router.get("/admin/scanner-status", async (_req, res) => {
         counts: summaryValues,
       },
       recentFailures: journal.split("\n")
-        .filter((line) => /(?:\\bfailed\\b(?!\\s*=\\s*0\\b)|\\berror\\b|\\bexception\\b|\\bffprobe\\b)/i.test(line))
+        .filter((line) => /(?:\bfailed\b(?!\s*=\s*0\b)|\berror\b|\bexception\b|\bffprobe\b)/i.test(line))
         .slice(-5),
       checkedAt: new Date().toISOString(),
     });
