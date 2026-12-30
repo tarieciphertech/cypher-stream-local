@@ -39,8 +39,7 @@ const navItems: { key: NavKey; label: string; icon: typeof Home }[] = [
   { key: 'my-list', label: 'My List', icon: Bookmark },
 ];
 
-const posterFallback = (title: string, accent: string) =>
-  `linear-gradient(145deg, ${accent} 0%, #171822 65%, #0b0c14 100%)`;
+const savedListKey = 'cypher-saved-titles';
 const savedListKey = 'cypher-saved-titles';
 
 type CatalogGenre = { id: string; slug: string; name: string };
@@ -71,6 +70,27 @@ const formatDuration = (minutes: number | null, type: Title['type']) => {
   const remaining = minutes % 60;
   return hours ? `${hours}h ${remaining}m` : `${remaining}m`;
 };
+
+
+async function fetchPlayableCatalog(): Promise<CatalogTitle[]> {
+  const pageSize = 100;
+  const items: CatalogTitle[] = [];
+  let offset = 0;
+  let total = Number.POSITIVE_INFINITY;
+
+  while (items.length < total) {
+    const response = await fetch(`/api/catalog?limit=${pageSize}&offset=${offset}`);
+    if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
+    const payload = await response.json() as { items: CatalogTitle[]; total?: number };
+    const page = payload.items.filter((item) => item.status === 'published' && item.hasPlaybackSource === true);
+    items.push(...page);
+    total = Number.isFinite(payload.total) ? Math.max(0, Number(payload.total)) : offset + payload.items.length;
+    if (payload.items.length === 0) break;
+    offset += payload.items.length;
+  }
+
+  return items;
+}
 
 const readLocalPlaybackState = (titleId: string) => {
   if (typeof window === 'undefined') return { progress: 0, active: false };
@@ -179,7 +199,6 @@ function ImageCover({ title, className = '' }: { title: Title; className?: strin
   return (
     <div
       className={`absolute inset-0 bg-cover bg-center ${className}`}
-      style={{ backgroundImage: posterFallback(title.name, title.accent) }}
     >
       {title.poster && (
         <img
@@ -382,7 +401,7 @@ function DetailPanel({ title, isSaved, onClose, onPlay, onToggleSaved }: { title
       <button type="button" aria-label="Close details" onClick={onClose} data-testid="button-close-details" className="detail-dismiss-layer" />
       <section className="detail-panel reveal" data-testid="detail-panel">
         <div className="detail-hero">
-          <div className="detail-hero-art" style={{ backgroundImage: title.backdrop ? `url(${title.backdrop}), ${posterFallback(title.name, title.accent)}` : posterFallback(title.name, title.accent) }} />
+          <div className="detail-hero-art" style={title.backdrop ? { backgroundImage: `url(${title.backdrop})` } : undefined} />
           <div className="detail-hero-vignette" />
           <div className="detail-scanline" />
           <button type="button" aria-label="Close title details" onClick={onClose} data-testid="button-close-details-top" className="focus-ring detail-close"><X size={16} /></button>
@@ -444,14 +463,9 @@ function BrowseSurface() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/catalog?limit=100&offset=0')
-      .then((response) => {
-        if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
-        return response.json() as Promise<{ items: CatalogTitle[] }>;
-      })
-      .then((payload) => {
+    fetchPlayableCatalog()
+      .then((availableItems) => {
         if (!cancelled) {
-          const availableItems = payload.items.filter((item) => item.status === 'published' && item.hasPlaybackSource !== false);
           setCatalogTitles(availableItems.map(catalogToTitle));
           const availableIds = new Set(availableItems.map((item) => item.id));
           setSavedIds((current) => current.filter((id) => availableIds.has(id)));
@@ -493,10 +507,7 @@ function BrowseSurface() {
     };
     const refreshAvailableMedia = async () => {
       try {
-        const response = await fetch('/api/catalog?limit=100&offset=0');
-        if (!response.ok) throw new Error('Catalogue refresh failed');
-        const payload = await response.json() as { items: CatalogTitle[] };
-        const availableItems = payload.items.filter((item) => item.status === 'published' && item.hasPlaybackSource !== false);
+        const availableItems = await fetchPlayableCatalog();
         setCatalogTitles(availableItems.map(catalogToTitle));
         const availableIds = new Set(availableItems.map((item) => item.id));
         setSavedIds((current) => current.filter((id) => availableIds.has(id)));
@@ -539,7 +550,7 @@ function BrowseSurface() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const searchActive = query.trim().length > 0;
-  const featuredTitle = catalogTitles.find((title) => title.featured) || catalogTitles[0] || null;
+  const featuredTitle = catalogTitles.find((title) => title.featured) || null;
   const showHomeHero = activeSection === 'home' && !searchActive && !!featuredTitle;
   const continueTitles = catalogTitles.filter((title) => title.hasLocalPlayback);
   const genreOptions = useMemo(() => {
@@ -621,15 +632,14 @@ function BrowseSurface() {
         <main className="mx-auto max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-12">
           {showHomeHero && (
             <section className="reveal relative -mx-5 overflow-hidden sm:-mx-8 lg:-mx-12" data-testid="section-featured-title">
-              <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={{ backgroundImage: featuredTitle.backdrop ? `url(${featuredTitle.backdrop})` : posterFallback(featuredTitle.name, featuredTitle.accent) }} />
-              <div className="hero-breathe absolute inset-[-3%] bg-cover bg-[center_26%] opacity-40 mix-blend-screen sm:bg-[center_22%]" style={{ backgroundImage: featuredTitle.backdrop ? `url(${featuredTitle.backdrop})` : posterFallback(featuredTitle.name, featuredTitle.accent) }} />
+              <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
+              <div className="hero-breathe absolute inset-[-3%] bg-cover bg-[center_26%] opacity-40 mix-blend-screen sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
               <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c14] via-[#0b0c14]/75 to-[#0b0c14]/10" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c14] via-transparent to-[#0b0c14]/10" />
               <div className="relative flex min-h-[580px] items-end px-5 pb-14 pt-28 sm:min-h-[610px] sm:px-8 sm:pb-16 lg:min-h-[670px] lg:px-12 lg:pb-20">
                 <div className="max-w-xl">
                   <div className="reveal-delay-1 reveal mb-6 flex items-center gap-3">
                     <span className="mono rounded-sm bg-[#c4e56b] px-2 py-1 text-[9px] font-medium uppercase tracking-[.15em] text-[#15161d]">Featured transmission</span>
-                    <span className="mono text-[9px] uppercase tracking-[.18em] text-[#c4e56b]">01 / {String(catalogTitles.length).padStart(2, '0')}</span>
                   </div>
                   <p className="reveal reveal-delay-1 mono mb-3 text-[10px] uppercase tracking-[.3em] text-[#e8bc71]">{featuredTitle.eyebrow}</p>
                   <h1 className="reveal reveal-delay-2 display max-w-lg text-[clamp(3.5rem,9vw,7.8rem)] font-bold leading-[.83] tracking-[-.08em] text-[#eeebda]">{featuredTitle.name}</h1>
