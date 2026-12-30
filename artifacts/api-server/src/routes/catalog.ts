@@ -22,6 +22,17 @@ const resolveLocalMediaSource = (sourceUrl: string) => {
   return resolved;
 };
 
+const isAvailableLocalMediaSource = (sourceUrl: string) => {
+  const filePath = resolveLocalMediaSource(sourceUrl);
+  if (!filePath) return false;
+  try {
+    const stat = fs.statSync(filePath);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+};
+
 const getStreamInfo = (inputPath: string) =>
   new Promise<{ videoCodec: string | null; audioCodec: string | null }>((resolve, reject) => {
     const probe = spawn("ffprobe", [
@@ -379,13 +390,6 @@ router.get("/catalog", async (req, res) => {
       .orderBy(desc(titles.featured), desc(titles.updatedAt), asc(titles.name))
       .limit(10_000);
 
-    const totalRows = await db
-      .select({ count: countDistinct(titles.id) })
-      .from(titles)
-      .leftJoin(titleGenres, eq(titleGenres.titleId, titles.id))
-      .leftJoin(genres, eq(genres.id, titleGenres.genreId))
-      .where(whereClause);
-
     const grouped = new Map<string, CatalogResponse["items"][number]>();
     for (const row of rows) {
       const mapped = grouped.get(row.title.id) ?? {
@@ -431,23 +435,28 @@ router.get("/catalog", async (req, res) => {
         .orderBy(desc(videoSources.isDefault));
 
       for (const row of sourceRows) {
+        // A database row is not proof that the media still exists. Only expose
+        // local, non-empty files that the playback route can actually serve.
+        if (!isAvailableLocalMediaSource(row.sourceUrl)) continue;
+
         // Films link assets directly to titles; series link assets through episodes and seasons.
         const ownerTitleId = row.titleId ?? row.episodeTitleId;
         if (!ownerTitleId) continue;
         const mapped = grouped.get(ownerTitleId);
         if (!mapped) continue;
         mapped.hasPlaybackSource = true;
-        // Preserve sourceUrl's existing title-level meaning; episode sources only
-        // contribute to the aggregate availability flag used by the operations view.
+        // Preserve sourceUrl's title-level meaning; episode sources only
+        // contribute to the aggregate availability flag for a series.
         if (row.titleId && !mapped.sourceUrl) mapped.sourceUrl = row.sourceUrl;
       }
     }
 
-    const pagedItems = [...grouped.values()].slice(offset, offset + limit);
+    const availableItems = [...grouped.values()].filter((item) => item.hasPlaybackSource);
+    const pagedItems = availableItems.slice(offset, offset + limit);
 
     const response = CatalogResponse.parse({
       items: pagedItems,
-      total: Number(totalRows[0]?.count ?? 0),
+      total: availableItems.length,
       limit,
       offset,
     });
@@ -503,10 +512,17 @@ router.get("/titles/:id", async (req, res) => {
       .where(eq(seasons.titleId, req.params.id))
       .orderBy(desc(videoSources.isDefault));
 
-    const titleSourceUrl = titleSourceRows[0]?.source.sourceUrl ?? null;
+    const titleSourceUrl = titleSourceRows
+      .map((row) => row.source.sourceUrl)
+      .find(isAvailableLocalMediaSource) ?? null;
     const episodeSourceUrls = new Map<string, string>();
     for (const row of episodeSourceRows) {
-      if (!episodeSourceUrls.has(row.episode.id)) episodeSourceUrls.set(row.episode.id, row.source.sourceUrl);
+      if (
+        !episodeSourceUrls.has(row.episode.id) &&
+        isAvailableLocalMediaSource(row.source.sourceUrl)
+      ) {
+        episodeSourceUrls.set(row.episode.id, row.source.sourceUrl);
+      }
     }
 
     const seasonMap = new Map<string, CatalogTitleDetail["seasons"][number]>();
@@ -518,7 +534,7 @@ router.get("/titles/:id", async (req, res) => {
         synopsis: row.season.synopsis,
         episodes: [],
       };
-      if (row.episode) {
+      if (row.episode && episodeSourceUrls.has(row.episode.id)) {
         season.episodes.push({
           id: row.episode.id,
           episodeNumber: row.episode.episodeNumber,
@@ -530,6 +546,16 @@ router.get("/titles/:id", async (req, res) => {
         });
       }
       seasonMap.set(row.season.id, season);
+    }
+
+    const availableSeasons = [...seasonMap.values()].filter((season) => season.episodes.length > 0);
+    if (first.title.mediaType === "film" && !titleSourceUrl) {
+      res.status(404).json({ error: "Playable media not found" });
+      return;
+    }
+    if (first.title.mediaType === "series" && availableSeasons.length === 0) {
+      res.status(404).json({ error: "Playable episodes not found" });
+      return;
     }
 
     const response = CatalogTitleDetail.parse({
@@ -550,7 +576,7 @@ router.get("/titles/:id", async (req, res) => {
       badge: first.title.badge,
       genres: genreList,
       sourceUrl: titleSourceUrl,
-      seasons: [...seasonMap.values()],
+      seasons: availableSeasons,
     });
 
     res.json(response);
