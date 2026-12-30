@@ -23,12 +23,13 @@ const resolveLocalMediaSource = (sourceUrl: string) => {
 };
 
 const isAvailableLocalMediaSource = (sourceUrl: string) => {
-  const filePath = resolveLocalMediaSource(sourceUrl);
-  if (!filePath) return false;
   try {
+    const filePath = resolveLocalMediaSource(sourceUrl);
+    if (!filePath) return false;
     const stat = fs.statSync(filePath);
     return stat.isFile() && stat.size > 0;
   } catch {
+    // A stale or malformed source must not break the public catalogue.
     return false;
   }
 };
