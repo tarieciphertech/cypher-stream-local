@@ -216,7 +216,9 @@ export default function AdminStudio() {
       <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#0b0e14]/90 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-8">
           <Link href="/" className="flex items-center gap-3 text-[#eeeae0] no-underline" data-testid="link-studio-public">
-            <span className="grid h-9 w-9 place-items-center rounded-full border border-[#d8b77b]/60 font-mono text-xs text-[#d8b77b]">C/</span>
+            <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full border border-[#8b4cff]/70 bg-[#090713]">
+              <img src="/brand/cypher-stream-mark.svg" alt="" aria-hidden="true" className="h-full w-full object-cover" />
+            </span>
             <span>
               <strong className="block display text-sm tracking-[.18em]">CYPHER STREAM</strong>
               <small className="mono mt-1 block text-[8px] tracking-[.25em] text-[#747b89]">OPERATIONS / LOCAL</small>
