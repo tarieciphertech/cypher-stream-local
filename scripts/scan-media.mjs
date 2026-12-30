@@ -75,14 +75,25 @@ function parseEpisode(relative, stem) {
   const parts = relative.split("/");
   const showFolder = parts[1] || "";
   const seasonFolder = parts.slice(2, -1).find((part) => /(?:season|series|^s)[ ._-]*0*\d+/i.test(part)) || "";
-  const compound = stem.match(/(?:^|[ ._-])s(\d{1,2})[ ._-]*e(\d{1,3})(?:[ ._-]|$)/i)
-    ?? stem.match(/(?:^|[ ._-])(\d{1,2})x(\d{1,3})(?:[ ._-]|$)/i);
+
+  // Prefer the show name embedded in the episode filename. Media folders often
+  // contain release labels (e.g. "Reacher.S02.COMPLETE.720p..."), not show names.
+  const compound = stem.match(/^(.*?)[ ._-]+s(\d{1,2})[ ._-]*e(\d{1,3})(?:[ ._-]|$)/i)
+    ?? stem.match(/^(.*?)[ ._-]+(\d{1,2})x(\d{1,3})(?:[ ._-]|$)/i);
   const seasonMatch = seasonFolder.match(/(?:season|series|s)[ ._-]*0*(\d{1,2})/i)
     ?? showFolder.match(/(?:season|series|s)[ ._-]*0*(\d{1,2})/i);
   const episodeMatch = stem.match(/(?:^|[ ._-])(?:e|ep|episode)[ ._-]*0*(\d{1,3})(?:[ ._-]|$)/i);
-  const season = compound ? Number(compound[1]) : seasonMatch ? Number(seasonMatch[1]) : null;
-  const episode = compound ? Number(compound[2]) : episodeMatch ? Number(episodeMatch[1]) : null;
-  const name = cleanName(showFolder.replace(/\s*\((?:19|20)\d{2}\)\s*/g, " "));
+  const season = compound ? Number(compound[2]) : seasonMatch ? Number(seasonMatch[1]) : null;
+  const episode = compound ? Number(compound[3]) : episodeMatch ? Number(episodeMatch[1]) : null;
+
+  // Fallback for E##-only filenames: strip season/release information from
+  // the parent folder so "The Chi Season 1 Complete..." resolves to "The Chi".
+  const folderName = cleanName(showFolder
+    .replace(/\s*\((?:19|20)\d{2}\)\s*/g, " ")
+    .replace(/(?:season|series|s)[ ._-]*0*\d+\b.*$/i, " "));
+  const filenameName = compound ? cleanName(compound[1]) : "";
+  const name = filenameName || folderName;
+
   if (!name || !Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) return null;
   return { name, season, episode };
 }
