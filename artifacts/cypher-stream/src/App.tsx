@@ -473,8 +473,12 @@ function BrowseSurface() {
   }, [savedIds]);
 
   useEffect(() => {
-    try { window.localStorage.setItem('cypher-reduced-motion', String(reducedMotion)); }
-    catch { /* Preferences remain active for this session if storage is unavailable. */ }
+    try {
+      window.localStorage.setItem('cypher-reduced-motion', String(reducedMotion));
+      document.documentElement.dataset.cypherMotion = reducedMotion ? 'reduced' : 'standard';
+    } catch {
+      document.documentElement.dataset.cypherMotion = reducedMotion ? 'reduced' : 'standard';
+    }
   }, [reducedMotion]);
 
   // Playback progress lives in localStorage, so keep the browse catalogue in sync
@@ -549,7 +553,7 @@ function BrowseSurface() {
   }
 
   return (
-    <div className="cypher-app grain flex min-h-[100dvh]" data-motion={reducedMotion ? 'reduced' : 'standard'}>
+    <div className="cypher-app grain flex min-h-[100dvh]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[228px] flex-col border-r border-white/[.08] bg-[#101119]/90 px-5 py-7 backdrop-blur-xl lg:flex">
         <BrandMark />
         <div className="mt-16">
@@ -916,6 +920,15 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
 }
 
 function App() {
+  useEffect(() => {
+    try {
+      document.documentElement.dataset.cypherMotion =
+        window.localStorage.getItem('cypher-reduced-motion') === 'true' ? 'reduced' : 'standard';
+    } catch {
+      document.documentElement.dataset.cypherMotion = 'standard';
+    }
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
