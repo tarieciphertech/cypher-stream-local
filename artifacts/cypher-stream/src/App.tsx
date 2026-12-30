@@ -104,7 +104,7 @@ const readLocalPlaybackState = (titleId: string) => {
     if (!Number.isFinite(value)) continue;
 
     const normalized = Math.min(100, Math.max(0, value));
-    if (normalized < 100) {
+    if (normalized > 0 && normalized < 100) {
       active = true;
       highestActiveProgress = Math.max(highestActiveProgress, normalized);
     }
@@ -550,7 +550,7 @@ function BrowseSurface() {
   const searchActive = query.trim().length > 0;
   const featuredTitle = catalogTitles.find((title) => title.featured) || null;
   const showHomeHero = activeSection === 'home' && !searchActive && !!featuredTitle;
-  const continueTitles = catalogTitles.filter((title) => title.hasLocalPlayback);
+  const continueTitles = catalogTitles.filter((title) => (title.progress ?? 0) > 0 && (title.progress ?? 0) < 100);
   const genreOptions = useMemo(() => {
     const counts = new Map<string, number>();
     catalogTitles.forEach((title) => title.genres.forEach((genre) => counts.set(genre, (counts.get(genre) ?? 0) + 1)));
@@ -778,13 +778,9 @@ function TitleDetailPage() {
     let cancelled = false;
     setLoading(true);
     setError(false);
-    fetch('/api/catalog?limit=100&offset=0')
-      .then((response) => {
-        if (!response.ok) throw new Error('catalog');
-        return response.json() as Promise<{ items: CatalogTitle[] }>;
-      })
-      .then(async (payload) => {
-        const item = payload.items.find((candidate) => candidate.status === 'published' && (candidate.slug === slug || candidate.id === slug));
+    fetchPlayableCatalog()
+      .then(async (items) => {
+        const item = items.find((candidate) => candidate.status === 'published' && (candidate.slug === slug || candidate.id === slug));
         if (!item) throw new Error('not-found');
         const mapped = catalogToTitle(item);
         const detailResponse = await fetch(`/api/titles/${mapped.id}`);
