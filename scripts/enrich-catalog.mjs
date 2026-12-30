@@ -135,8 +135,8 @@ for (const title of mediaBackedTitles.values()) {
     const runtime = isFilm
       ? details.runtime
       : (details.episode_run_time ?? []).find((value) => Number.isInteger(value) && value > 0);
-    const posterFile = `${slugify(title.name)}-${title.id}-poster.jpg`;
-    const backdropFile = `${slugify(title.name)}-${title.id}-backdrop.jpg`;
+    const posterFile = `${slugify(title.name)}-${slugify(title.id)}-poster.jpg`;
+    const backdropFile = `${slugify(title.name)}-${slugify(title.id)}-backdrop.jpg`;
     const posterUrl = details.poster_path
       ? (dryRun ? `available from TMDB` : await saveArtwork(`https://image.tmdb.org/t/p/w780${details.poster_path}`, posterFile, `/media/artwork/${posterFile}`))
       : null;
