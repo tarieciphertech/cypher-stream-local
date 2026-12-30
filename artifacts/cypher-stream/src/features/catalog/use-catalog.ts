@@ -22,7 +22,9 @@ export const mapCatalogTitle = (title: Awaited<ReturnType<typeof getCatalog>>["i
   poster: title.posterUrl ?? "",
   backdrop: title.backdropUrl ?? "",
   accent: title.accent ?? "#c4e56b",
+  playbackSource: title.sourceUrl ?? undefined,
   badge: title.badge ?? undefined,
+  featured: title.featured,
 });
 
 export function useCatalog(params: CatalogQuery = {}) {
