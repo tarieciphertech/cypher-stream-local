@@ -143,17 +143,13 @@ const catalogToTitle = (item: CatalogTitle): Title => ({
 function BrandMark() {
   return (
     <div className="flex items-center gap-3" data-testid="brand-cypher-stream">
-      <div className="relative grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full border border-[#8b4cff]/70 bg-[#090713]">
-        <img
-          src="/brand/cypher-stream-brand.svg"
-          alt=""
-          aria-hidden="true"
-          className="h-full w-full scale-[2.1] object-cover object-[50%_17%]"
-        />
+      <div className="relative grid h-9 w-9 place-items-center rounded-full border border-[#e8bc71]/70 text-[#e8bc71]">
+        <span className="absolute h-5 w-5 rounded-full border border-dashed border-[#e8bc71]/60" />
+        <span className="mono text-[10px] font-medium tracking-[-.08em]">C/</span>
       </div>
       <div className="leading-none">
         <p className="display text-[15px] font-bold tracking-[.18em] text-[#eeebda]">CYPHER</p>
-        <p className="mono mt-1 text-[8px] tracking-[.36em] text-[#a68bff]">STREAM / 01</p>
+        <p className="mono mt-1 text-[8px] tracking-[.36em] text-[#9695a2]">STREAM / 01</p>
       </div>
     </div>
   );
@@ -633,16 +629,6 @@ function BrowseSurface() {
         )}
 
         <main className="mx-auto max-w-[1440px] px-5 pb-24 sm:px-8 lg:px-12">
-          {activeSection === 'home' && !searchActive && (
-            <section className="reveal -mx-5 mb-8 overflow-hidden border-b border-white/[.08] bg-[#070610] sm:-mx-8 lg:-mx-12" data-testid="section-cypher-stream-brand">
-              <img
-                src="/brand/cypher-stream-brand.svg"
-                alt="Cypher Stream — Stream, Enjoy, Anytime"
-                fetchPriority="high"
-                className="mx-auto block h-auto max-h-[420px] w-full object-contain"
-              />
-            </section>
-          )}
           {showHomeHero && (
             <section className="reveal relative -mx-5 overflow-hidden sm:-mx-8 lg:-mx-12" data-testid="section-featured-title">
               <div className="absolute inset-0 bg-cover bg-[center_26%] sm:bg-[center_22%]" style={featuredTitle.backdrop ? { backgroundImage: `url(${featuredTitle.backdrop})` } : undefined} />
