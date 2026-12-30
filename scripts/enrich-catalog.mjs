@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -138,10 +138,10 @@ for (const title of mediaBackedTitles.values()) {
     const posterFile = `${slugify(title.name)}-${title.id}-poster.jpg`;
     const backdropFile = `${slugify(title.name)}-${title.id}-backdrop.jpg`;
     const posterUrl = details.poster_path
-      ? await saveArtwork(`https://image.tmdb.org/t/p/w780${details.poster_path}`, posterFile, `/media/artwork/${posterFile}`)
+      ? (dryRun ? `available from TMDB` : await saveArtwork(`https://image.tmdb.org/t/p/w780${details.poster_path}`, posterFile, `/media/artwork/${posterFile}`))
       : null;
     const backdropUrl = details.backdrop_path
-      ? await saveArtwork(`https://image.tmdb.org/t/p/w1280${details.backdrop_path}`, backdropFile, `/media/artwork/${backdropFile}`)
+      ? (dryRun ? `available from TMDB` : await saveArtwork(`https://image.tmdb.org/t/p/w1280${details.backdrop_path}`, backdropFile, `/media/artwork/${backdropFile}`))
       : null;
 
     const synopsis = details.overview?.trim() || null;
