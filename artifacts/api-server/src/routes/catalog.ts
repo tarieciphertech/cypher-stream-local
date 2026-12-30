@@ -26,10 +26,20 @@ const isAvailableLocalMediaSource = (sourceUrl: string) => {
   try {
     const filePath = resolveLocalMediaSource(sourceUrl);
     if (!filePath) return false;
-    const stat = fs.statSync(filePath);
-    return stat.isFile() && stat.size > 0;
+
+    // Resolve symlinks as well as ".." segments: a catalogue source must stay
+    // inside MEDIA_ROOT, not merely have a path that appears to be inside it.
+    const realRoot = fs.realpathSync(mediaRoot);
+    const realFile = fs.realpathSync(filePath);
+    const relative = path.relative(realRoot, realFile);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+
+    const stat = fs.statSync(realFile);
+    if (!stat.isFile() || stat.size <= 0) return false;
+    fs.accessSync(realFile, fs.constants.R_OK);
+    return true;
   } catch {
-    // A stale or malformed source must not break the public catalogue.
+    // Missing, unreadable, malformed or stale sources are unavailable.
     return false;
   }
 };
