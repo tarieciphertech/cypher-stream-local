@@ -62,13 +62,19 @@ function parseYear(value) {
 function parseMovie(relative, stem) {
   const parts = relative.split("/");
   const folder = parts.length > 2 ? parts[1] : stem;
-  const year = parseYear(folder) ?? parseYear(stem);
-  let name = cleanName(folder
+
+  // Remove bracketed release tags before extracting the title.
+  const cleanedFolder = folder.replace(/\[[^\]]*\]/g, " ");
+  const year = parseYear(cleanedFolder) ?? parseYear(stem);
+
+  let name = cleanName(cleanedFolder
     .replace(/\s*\((?:19|20)\d{2}\)\s*/g, " ")
     .replace(/\b(?:19|20)\d{2}\b.*$/g, " ")
     .replace(/\b(?:1080p|2160p|720p|480p|4k|bluray|brrip|webrip|web-dl|web|hdr|x264|x265|hevc|h264|aac(?:[0-9.]+)?|ddp(?:[0-9.]+)?|yts(?:\.mx)?|yify|etrg|bokutox|bone)\b.*$/i, " ")
     .replace(/[-]+/g, " "));
+
   if (!name) name = cleanName(stem);
+
   return { name, year };
 }
 function parseEpisode(relative, stem) {
