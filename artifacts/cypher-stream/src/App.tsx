@@ -491,15 +491,37 @@ function BrowseSurface() {
         hasLocalPlayback: hasLocalPlayback(title.id),
       })));
     };
+    const refreshAvailableMedia = async () => {
+      try {
+        const response = await fetch('/api/catalog?limit=100&offset=0');
+        if (!response.ok) throw new Error('Catalogue refresh failed');
+        const payload = await response.json() as { items: CatalogTitle[] };
+        const availableItems = payload.items.filter((item) => item.status === 'published' && item.hasPlaybackSource !== false);
+        setCatalogTitles(availableItems.map(catalogToTitle));
+        const availableIds = new Set(availableItems.map((item) => item.id));
+        setSavedIds((current) => current.filter((id) => availableIds.has(id)));
+        setCatalogError(false);
+      } catch {
+        setCatalogTitles([]);
+        setCatalogError(true);
+      }
+    };
+    const refreshOnReturn = () => {
+      refreshProgress();
+      void refreshAvailableMedia();
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') refreshOnReturn();
+    };
 
     window.addEventListener('storage', refreshProgress);
-    window.addEventListener('focus', refreshProgress);
-    document.addEventListener('visibilitychange', refreshProgress);
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
 
     return () => {
       window.removeEventListener('storage', refreshProgress);
-      window.removeEventListener('focus', refreshProgress);
-      document.removeEventListener('visibilitychange', refreshProgress);
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, []);
 
