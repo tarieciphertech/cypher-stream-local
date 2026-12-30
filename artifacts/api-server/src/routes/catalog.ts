@@ -426,8 +426,7 @@ router.get("/catalog", async (req, res) => {
       .leftJoin(titleGenres, eq(titleGenres.titleId, titles.id))
       .leftJoin(genres, eq(genres.id, titleGenres.genreId))
       .where(whereClause)
-      .orderBy(desc(titles.featured), desc(titles.updatedAt), asc(titles.name))
-      .limit(10_000);
+.orderBy(desc(titles.featured), desc(titles.updatedAt), asc(titles.name));
 
     const grouped = new Map<string, CatalogResponse["items"][number]>();
     for (const row of rows) {
