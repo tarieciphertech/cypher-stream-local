@@ -404,6 +404,7 @@ router.get("/catalog", async (req, res) => {
         badge: row.title.badge,
         genres: [],
         sourceUrl: null,
+        hasPlaybackSource: false,
       };
       if (row.genre && !mapped.genres.some((item) => item.id === row.genre!.id)) {
         mapped.genres.push({ id: row.genre.id, slug: row.genre.slug, name: row.genre.name });
@@ -432,8 +433,11 @@ router.get("/catalog", async (req, res) => {
         const ownerTitleId = row.titleId ?? row.episodeTitleId;
         if (!ownerTitleId) continue;
         const mapped = grouped.get(ownerTitleId);
-        const sourceUrl = row.sourceUrl;
-        if (mapped && !mapped.sourceUrl) mapped.sourceUrl = sourceUrl;
+        if (!mapped) continue;
+        mapped.hasPlaybackSource = true;
+        // Preserve sourceUrl's existing title-level meaning; episode sources only
+        // contribute to the aggregate availability flag used by the operations view.
+        if (row.titleId && !mapped.sourceUrl) mapped.sourceUrl = row.sourceUrl;
       }
     }
 
