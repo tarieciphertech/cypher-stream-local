@@ -68,7 +68,7 @@ function MetricCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="mono text-[10px] uppercase tracking-[.2em] text-[#858b99]">{label}</p>
-          <p className={`mt-4 font-display text-4xl font-semibold tracking-tight text-[#f0eee7] ${accent}`} data-testid={`metric-${label.toLowerCase().replaceAll(' ', '-')}`}>
+          <p className={`mt-4 display text-4xl font-semibold tracking-tight text-[#f0eee7] ${accent}`} data-testid={`metric-${label.toLowerCase().replaceAll(' ', '-')}`}>
             {numberFormat.format(value)}
           </p>
           <p className="mt-2 text-xs text-[#858b99]">{detail}</p>
@@ -154,7 +154,7 @@ export default function AdminStudio() {
           <Link href="/" className="flex items-center gap-3 text-[#eeeae0] no-underline" data-testid="link-studio-public">
             <span className="grid h-9 w-9 place-items-center rounded-full border border-[#d8b77b]/60 font-mono text-xs text-[#d8b77b]">C/</span>
             <span>
-              <strong className="block font-display text-sm tracking-[.18em]">CYPHER STREAM</strong>
+              <strong className="block display text-sm tracking-[.18em]">CYPHER STREAM</strong>
               <small className="mono mt-1 block text-[8px] tracking-[.25em] text-[#747b89]">OPERATIONS / LOCAL</small>
             </span>
           </Link>
@@ -176,7 +176,7 @@ export default function AdminStudio() {
         <section className="mb-9 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
           <div>
             <p className="mono text-[10px] uppercase tracking-[.25em] text-[#d8b77b]">Control room / System overview</p>
-            <h1 className="mt-3 font-display text-4xl font-semibold tracking-[-.055em] text-[#f0eee7] sm:text-5xl">Media operations<span className="text-[#d8b77b]">.</span></h1>
+            <h1 className="mt-3 display text-4xl font-semibold tracking-[-.055em] text-[#f0eee7] sm:text-5xl">Media operations<span className="text-[#d8b77b]">.</span></h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-[#9299a6]">Monitor the live catalogue, media index, and local streaming services. Media is ingested directly into the server; this dashboard does not upload or move files.</p>
           </div>
           <div className="flex items-center gap-2 text-xs text-[#9299a6]">
@@ -203,7 +203,7 @@ export default function AdminStudio() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">01 / Infrastructure</p>
-                <h2 className="mt-2 font-display text-xl font-semibold">Service status</h2>
+                <h2 className="mt-2 display text-xl font-semibold">Service status</h2>
               </div>
               <Server size={19} className="text-[#aab1bd]" />
             </div>
@@ -220,18 +220,18 @@ export default function AdminStudio() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">02 / Media index</p>
-                <h2 className="mt-2 font-display text-xl font-semibold">Asset integrity</h2>
+                <h2 className="mt-2 display text-xl font-semibold">Asset integrity</h2>
               </div>
               <Database size={19} className="text-[#aab1bd]" />
             </div>
             <div className="mt-6 grid grid-cols-2 gap-3">
               <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
                 <p className="text-xs text-[#858b99]">Registered sources</p>
-                <p className="mt-2 font-display text-3xl text-[#f0eee7]">{numberFormat.format(media?.sources ?? 0)}</p>
+                <p className="mt-2 display text-3xl text-[#f0eee7]">{numberFormat.format(media?.sources ?? 0)}</p>
               </div>
               <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
                 <p className="text-xs text-[#858b99]">Assets without source</p>
-                <p className={`mt-2 font-display text-3xl ${(media?.assetsWithoutSource ?? 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>{numberFormat.format(media?.assetsWithoutSource ?? 0)}</p>
+                <p className={`mt-2 display text-3xl ${(media?.assetsWithoutSource ?? 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>{numberFormat.format(media?.assetsWithoutSource ?? 0)}</p>
               </div>
             </div>
             <div className="mt-5 flex items-start gap-3 rounded-lg border border-white/[.07] p-4">
@@ -249,7 +249,7 @@ export default function AdminStudio() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">03 / Catalogue</p>
-                <h2 className="mt-2 font-display text-xl font-semibold">Recently indexed titles</h2>
+                <h2 className="mt-2 display text-xl font-semibold">Recently indexed titles</h2>
               </div>
               <FolderOpen size={19} className="text-[#aab1bd]" />
             </div>
@@ -275,7 +275,7 @@ export default function AdminStudio() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">04 / Ingestion</p>
-                <h2 className="mt-2 font-display text-xl font-semibold">Bring media in</h2>
+                <h2 className="mt-2 display text-xl font-semibold">Bring media in</h2>
               </div>
               <HardDrive size={19} className="text-[#aab1bd]" />
             </div>
