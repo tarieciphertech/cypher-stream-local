@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { and, asc, countDistinct, desc, eq, ilike, or } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import { CatalogResponse, CatalogTitleDetail } from "@workspace/api-zod";
 import { getDb, episodes, genres, mediaAssets, seasons, titleGenres, titles, videoSources } from "@workspace/db";
 
@@ -292,6 +292,56 @@ router.get("/playback/titles/:titleId", async (req, res) => {
   } catch (error) {
     req.log.error({ err: error }, "title playback request failed");
     if (!res.headersSent) res.status(503).json({ error: "Playback is temporarily unavailable" });
+  }
+});
+
+
+router.get("/admin/overview", async (req, res) => {
+  try {
+    const db = getDb();
+    const [
+      totalTitles,
+      publishedTitles,
+      draftTitles,
+      archivedTitles,
+      films,
+      series,
+      mediaAssetCount,
+      sourceCount,
+      assetsWithoutSource,
+    ] = await Promise.all([
+      db.select({ value: count() }).from(titles),
+      db.select({ value: count() }).from(titles).where(eq(titles.status, "published")),
+      db.select({ value: count() }).from(titles).where(eq(titles.status, "draft")),
+      db.select({ value: count() }).from(titles).where(eq(titles.status, "archived")),
+      db.select({ value: count() }).from(titles).where(eq(titles.mediaType, "film")),
+      db.select({ value: count() }).from(titles).where(eq(titles.mediaType, "series")),
+      db.select({ value: count() }).from(mediaAssets),
+      db.select({ value: count() }).from(videoSources),
+      db.select({ value: count() })
+        .from(mediaAssets)
+        .leftJoin(videoSources, eq(videoSources.mediaAssetId, mediaAssets.id))
+        .where(isNull(videoSources.id)),
+    ]);
+
+    res.json({
+      titles: {
+        total: Number(totalTitles[0]?.value ?? 0),
+        published: Number(publishedTitles[0]?.value ?? 0),
+        drafts: Number(draftTitles[0]?.value ?? 0),
+        archived: Number(archivedTitles[0]?.value ?? 0),
+        films: Number(films[0]?.value ?? 0),
+        series: Number(series[0]?.value ?? 0),
+      },
+      media: {
+        assets: Number(mediaAssetCount[0]?.value ?? 0),
+        sources: Number(sourceCount[0]?.value ?? 0),
+        assetsWithoutSource: Number(assetsWithoutSource[0]?.value ?? 0),
+      },
+    });
+  } catch (error) {
+    req.log.error({ err: error }, "admin overview request failed");
+    res.status(503).json({ error: "Admin overview is temporarily unavailable" });
   }
 });
 
