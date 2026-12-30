@@ -43,9 +43,18 @@ For each refactor:
 5. Build the affected workspace.
 6. Only then remove confirmed dead code.
 
-## Prototype data
+## Catalogue and metadata
 
-`artifacts/cypher-stream/src/data.ts` is temporary prototype content. It is not the production catalog and should not be expanded with fabricated content. Phase 2 will replace it with API/database-backed content.
+The public catalogue is database-backed. `artifacts/cypher-stream/src/data.ts` contains TypeScript view types only; it is not a source of title records. The media scanner creates or matches catalogue records from files discovered under `MEDIA_ROOT`, and the public API only exposes published titles whose local video sources are present and readable.
+
+Optional metadata enrichment reads existing, media-backed catalogue records and looks them up against TMDB. It does not seed titles or invent catalogue entries. Configure `DATABASE_URL`, `MEDIA_ROOT`, and `TMDB_API_KEY` in the process environment before running it:
+
+```bash
+pnpm --filter @workspace/scripts enrich:catalog -- --dry-run
+pnpm --filter @workspace/scripts enrich:catalog
+```
+
+The dry run does not write database changes or download artwork. Existing curated metadata is preserved; provider metadata fills fields that are currently empty.
 
 ## Generated API code
 
