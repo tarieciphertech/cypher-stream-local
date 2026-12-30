@@ -24,6 +24,7 @@ export const CatalogTitle = z.object({
   badge: z.string().nullable(),
   genres: z.array(CatalogGenre),
   sourceUrl: z.string().nullable(),
+  hasPlaybackSource: z.boolean().optional(),
 });
 
 export const CatalogEpisode = z.object({

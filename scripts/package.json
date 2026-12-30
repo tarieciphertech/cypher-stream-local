@@ -7,7 +7,9 @@
     "hello": "tsx ./src/hello.ts",
     "enrich:catalog": "node ./enrich-catalog.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "sync:media": "node ./scan-media.mjs"
+    "sync:media": "node ./scan-media.mjs",
+    "sync:media:dry": "node ./scan-media.mjs --dry-run",
+    "enrich:catalog:dry": "node ./enrich-catalog.mjs --dry-run"
   },
   "devDependencies": {
     "@types/node": "catalog:",

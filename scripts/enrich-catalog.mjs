@@ -1,262 +1,198 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, writeFile } from "node:fs";
-import { readFile, writeFile as writeFileAsync } from "node:fs/promises";
-import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 const databaseUrl = process.env.DATABASE_URL;
-const mediaRoot = path.resolve(
-  process.env.MEDIA_ROOT ?? path.resolve(import.meta.dirname, "..", "media"),
-);
+const tmdbApiKey = process.env.TMDB_API_KEY;
+const mediaRoot = path.resolve(process.env.MEDIA_ROOT ?? path.resolve(import.meta.dirname, "..", "media"));
 const artworkRoot = path.join(mediaRoot, "artwork");
 const dryRun = process.argv.includes("--dry-run");
 
-if (!databaseUrl && !dryRun) {
-  throw new Error("DATABASE_URL is required.");
+if (!databaseUrl) throw new Error("DATABASE_URL is required.");
+if (!tmdbApiKey) throw new Error("TMDB_API_KEY is required to enrich catalogue records from TMDB.");
+
+const sql = (value) => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
+const normalize = (value) => String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const slugify = (value) => normalize(value).slice(0, 90) || "title";
+
+function queryJson(query) {
+  return execFileSync("psql", [
+    "--no-psqlrc", "--tuples-only", "--no-align",
+    "--set", "ON_ERROR_STOP=1",
+    "--set", "default_transaction_read_only=on",
+    "--dbname", databaseUrl,
+    "--command", query,
+  ], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
 }
 
-const tmdbImage = (size, file) => `https://image.tmdb.org/t/p/${size}/${file}`;
+function resolveMediaPath(storageKey) {
+  if (!storageKey || path.isAbsolute(storageKey)) return null;
+  const resolved = path.resolve(mediaRoot, storageKey);
+  const relative = path.relative(mediaRoot, resolved);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return resolved;
+}
 
-const catalog = [
-  {
-    slug: "ambulance-2022-1080p-bluray-x264-aac5-1-yts-mx",
-    name: "Ambulance",
-    synopsis:
-      "Decorated veteran Will Sharp, desperate for money to cover his wife's medical bills, asks his adoptive brother Danny for help. Danny instead offers him a score: a $32 million bank heist in Los Angeles that sends the brothers and a hijacked ambulance into a desperate fight to escape.",
-    mediaType: "film",
-    releaseYear: 2022,
-    maturityRating: "16",
-    poster: tmdbImage("w780", "hUbgg3mMSbY9PlpTxBo4IFUVSd6.jpg"),
-    backdrop: tmdbImage("w1280", "vwp5ycCyynwDUb2b79yww1bSXAo.jpg"),
-    accent: "#d9a441",
-    featured: true,
-    badge: "FEATURED",
-    genres: ["Action", "Thriller", "Crime"],
-  },
-  {
-    slug: "zero-dark-thirty-2012-720p-brrip-x264-bokutox-yify",
-    name: "Zero Dark Thirty",
-    synopsis:
-      "A chronicle of the decade-long hunt for al-Qaeda leader Osama bin Laden after the September 2001 attacks, culminating in the 2011 operation carried out by Navy SEAL Team 6.",
-    mediaType: "film",
-    releaseYear: 2012,
-    maturityRating: "18",
-    poster: tmdbImage("w780", "wNSdSSxowM3WIqmPJNg3RagYbwP.jpg"),
-    backdrop: tmdbImage("w1280", "9d2RSOBmA5k6sDQoOkuBxJ9Gf7h.jpg"),
-    accent: "#8d9a8f",
-    featured: false,
-    badge: null,
-    genres: ["Thriller", "Drama"],
-  },
-  {
-    slug: "the-chi",
-    name: "The Chi",
-    synopsis:
-      "A coming-of-age drama following a group of interconnected characters on Chicago's South Side as family, friendship, ambition, and responsibility shape their lives.",
-    mediaType: "series",
-    releaseYear: 2018,
-    maturityRating: "TV-MA",
-    poster: tmdbImage("w780", "niD8X5pEXpmRUDhSPdDOgI3Gw5Q.jpg"),
-    backdrop: tmdbImage("w1280", "ulXewCeBreYuw1fpjpibYQ66RRv.jpg"),
-    accent: "#a46b55",
-    featured: false,
-    badge: null,
-    genres: ["Drama"],
-  },
-  {
-    slug: "the-rookie",
-    name: "The Rookie",
-    synopsis:
-      "John Nolan, a small-town man starting over, pursues his dream of becoming an LAPD officer and becomes the department's oldest rookie, navigating training, danger, and the demands of police work.",
-    mediaType: "series",
-    releaseYear: 2018,
-    maturityRating: "16",
-    poster: tmdbImage("w780", "bL1mwXDnH5fCxqc4S2n40hoVyoe.jpg"),
-    backdrop: tmdbImage("w1280", "yGk5RWR6Pq1r2I7EqRvsYIVitaB.jpg"),
-    accent: "#527ca6",
-    featured: false,
-    badge: null,
-    genres: ["Crime", "Drama", "Comedy"],
-  },
-  {
-    slug: "american-ultra",
-    name: "American Ultra",
-    synopsis:
-      "Mike Howell is an unmotivated small-town stoner who discovers that he is actually a highly trained government operative. When his forgotten skills are activated, he and his girlfriend Phoebe become targets of a deadly operation.",
-    mediaType: "film",
-    releaseYear: 2015,
-    maturityRating: "18",
-    poster: "https://images.fandango.com/ImageRenderer/0/0/redesign/static/img/default_poster--dark-mode.png/0/images/masterrepository/Fandango/183689/AmUltra_%20Poster.jpg",
-    backdrop: "https://images.fandango.com/ImageRenderer/0/0/redesign/static/img/default_poster--dark-mode.png/0/images/masterrepository/Fandango/183689/AmUltra_%20Poster.jpg",
-    accent: "#d26b3d",
-    featured: false,
-    badge: null,
-    genres: ["Action", "Comedy", "Thriller"],
-  },
-  {
-    slug: "crime-101",
-    name: "Crime 101",
-    synopsis:
-      "An elusive thief planning one final score crosses paths with a disillusioned insurance broker while a relentless detective follows the trail of a multi-million-dollar heist.",
-    mediaType: "film",
-    releaseYear: 2026,
-    maturityRating: "16",
-    poster: "https://image.tmdb.org/t/p/original/6uZPu5SWTtDpRqhMJH40HLWts2v.jpg",
-    backdrop: "https://assets.voxcinemas.com/posters/P_HO00012856.jpg",
-    accent: "#a88758",
-    featured: false,
-    badge: null,
-    genres: ["Crime", "Thriller"],
-  },
-  {
-    slug: "this-is-where-i-leave-you",
-    name: "This Is Where I Leave You",
-    synopsis:
-      "After their father dies, four adult siblings return to their childhood home and are asked to stay together for a week, forcing old relationships, rivalries, grief, and family history back into the open.",
-    mediaType: "film",
-    releaseYear: 2014,
-    maturityRating: "16",
-    poster: "https://image.tmdb.org/t/p/original/5jqH71EeeVPsq1Rua1aSHBi3zoz.jpg",
-    backdrop: "https://image.tmdb.org/t/p/original/njK3bfEYuqwjs8YTkpaDtkoTmVr.jpg",
-    accent: "#7d8f9d",
-    featured: false,
-    badge: null,
-    genres: ["Drama", "Comedy"],
-  },
-  {
-    slug: "reacher",
-    name: "Reacher",
-    synopsis:
-      "Jack Reacher, a veteran military police investigator, travels the country as a drifter while uncovering dangerous conspiracies, criminal networks, and cases that pull him back into action.",
-    mediaType: "series",
-    releaseYear: 2022,
-    maturityRating: "TV-MA",
-    poster: "https://image.tmdb.org/t/p/original/31GlRQMiDunO8cl3NxTz34U64rf.jpg",
-    backdrop: "https://image.tmdb.org/t/p/original/JYgqp8g2kI3SEus9XBDSHukfBN.jpg",
-    accent: "#6f8794",
-    featured: true,
-    badge: "NEW",
-    genres: ["Action", "Crime", "Drama"],
+async function isPresentMedia(storageKey) {
+  const filePath = resolveMediaPath(storageKey);
+  if (!filePath) return false;
+  try {
+    const [realRoot, realFile] = await Promise.all([realpath(mediaRoot), realpath(filePath)]);
+    const relative = path.relative(realRoot, realFile);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+    const info = await stat(realFile);
+    return info.isFile() && info.size > 0;
+  } catch {
+    return false;
   }
-];
+}
 
-const esc = (value) => String(value ?? "").replaceAll("'", "''");
-
-async function downloadArtwork(url, fileName) {
-  mkdirSync(artworkRoot, { recursive: true });
-  const destination = path.join(artworkRoot, fileName);
-  if (existsSync(destination)) return destination;
-
-  console.log(`Downloading ${fileName}`);
+async function tmdbJson(endpoint, params = {}) {
+  const url = new URL(`https://api.themoviedb.org/3/${endpoint}`);
+  url.search = new URLSearchParams({ api_key: tmdbApiKey, language: "en-US", ...params }).toString();
   const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Artwork request failed (${response.status}) for ${url}`);
+  if (!response.ok) throw new Error(`TMDB request failed (${response.status}) for ${endpoint}`);
+  return response.json();
+}
+
+async function findMatch(title) {
+  const isFilm = title.media_type === "film";
+  const endpoint = isFilm ? "search/movie" : "search/tv";
+  const params = isFilm && title.release_year ? { year: String(title.release_year) } : {};
+  const payload = await tmdbJson(endpoint, { query: title.name, ...params });
+  const candidates = (payload.results ?? []).filter((item) => {
+    const candidateName = isFilm ? item.title : item.name;
+    return normalize(candidateName) === normalize(title.name);
+  });
+  if (!candidates.length) return null;
+  const yearMatches = title.release_year
+    ? candidates.filter((item) => {
+        const date = isFilm ? item.release_date : item.first_air_date;
+        return date?.startsWith(String(title.release_year));
+      })
+    : candidates;
+  const selected = yearMatches.length === 1 ? yearMatches[0] : candidates.length === 1 ? candidates[0] : null;
+  if (!selected) return null;
+  return tmdbJson(`${isFilm ? "movie" : "tv"}/${selected.id}`);
+}
+
+async function saveArtwork(url, fileName, expectedPath) {
+  if (!url) return null;
+  await mkdir(artworkRoot, { recursive: true });
+  const destination = path.join(artworkRoot, fileName);
+  try {
+    const existing = await stat(destination);
+    if (existing.isFile() && existing.size > 0) return expectedPath;
+  } catch {
+    // The artwork has not been cached yet.
   }
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Artwork download failed (${response.status})`);
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.startsWith("image/")) throw new Error("Artwork provider returned a non-image response");
   const bytes = Buffer.from(await response.arrayBuffer());
-  await writeFileAsync(destination, bytes);
-  return destination;
+  if (!bytes.length) throw new Error("Artwork provider returned an empty image");
+  await writeFile(destination, bytes);
+  return expectedPath;
 }
 
-function relativeArtworkUrl(fileName) {
-  return `/media/artwork/${fileName}`;
+const rows = JSON.parse(queryJson(
+  "select coalesce(json_agg(row_to_json(x)), '[]'::json)::text from (" +
+  "select distinct t.id, t.name, t.media_type, t.release_year, t.runtime_minutes, ma.storage_key " +
+  "from public.titles t " +
+  "join public.media_assets ma on ma.asset_type='video' and ma.storage_key is not null and (" +
+  "ma.title_id=t.id or exists (select 1 from public.episodes e join public.seasons s on s.id=e.season_id " +
+  "where e.id=ma.episode_id and s.title_id=t.id)) " +
+  "where t.status='published' order by t.name, ma.storage_key" +
+  ") x"
+) || "[]");
+
+const mediaBackedTitles = new Map();
+for (const row of rows) {
+  if (await isPresentMedia(row.storage_key)) mediaBackedTitles.set(row.id, row);
 }
 
-if (dryRun) {
-  console.log("Catalog enrichment dry run:");
-  for (const item of catalog) {
-    console.log(`- ${item.name}: ${item.genres.join(", ")}; poster + backdrop`);
-  }
+if (!mediaBackedTitles.size) {
+  console.log("No published catalogue titles with present, non-empty local video files need enrichment.");
   process.exit(0);
 }
 
-const downloaded = new Map();
-for (const item of catalog) {
-  const posterFile = `${item.slug}-poster.jpg`;
-  const backdropFile = `${item.slug}-backdrop.jpg`;
-  await downloadArtwork(item.poster, posterFile);
-  await downloadArtwork(item.backdrop, backdropFile);
-  downloaded.set(item.slug, {
-    posterUrl: relativeArtworkUrl(posterFile),
-    backdropUrl: relativeArtworkUrl(backdropFile),
-  });
-}
-
 const statements = ["begin;"];
+let enriched = 0;
+let unmatched = 0;
+let skipped = 0;
 
-for (const item of catalog) {
-  const artwork = downloaded.get(item.slug);
-  if (!artwork) throw new Error(`Missing artwork for ${item.slug}`);
+for (const title of mediaBackedTitles.values()) {
+  try {
+    const details = await findMatch(title);
+    if (!details) {
+      unmatched++;
+      console.log(`[unmatched] ${title.name} (${title.media_type})`);
+      continue;
+    }
 
-  statements.push(`
-update public.titles
-set
-  name = '${esc(item.name)}',
-  synopsis = '${esc(item.synopsis)}',
-  media_type = '${esc(item.mediaType)}',
-  release_year = ${item.releaseYear},
-  maturity_rating = '${esc(item.maturityRating)}',
-  poster_url = '${esc(artwork.posterUrl)}',
-  backdrop_url = '${esc(artwork.backdropUrl)}',
-  accent = '${esc(item.accent)}',
-  featured = ${item.featured ? "true" : "false"},
-  badge = ${item.badge == null ? "null" : `'${esc(item.badge)}'`},
-  updated_at = now()
-where id = (
-  select id
-  from public.titles
-  where slug = '${esc(item.slug)}'
-     or lower(name) = lower('${esc(item.name)}')
-  order by case when slug = '${esc(item.slug)}' then 0 else 1 end
-  limit 1
-);
+    const isFilm = title.media_type === "film";
+    const releaseDate = isFilm ? details.release_date : details.first_air_date;
+    const year = releaseDate ? Number(releaseDate.slice(0, 4)) : null;
+    const runtime = isFilm
+      ? details.runtime
+      : (details.episode_run_time ?? []).find((value) => Number.isInteger(value) && value > 0);
+    const posterFile = `${slugify(title.name)}-${slugify(title.id)}-poster.jpg`;
+    const backdropFile = `${slugify(title.name)}-${slugify(title.id)}-backdrop.jpg`;
+    const posterUrl = details.poster_path
+      ? (dryRun ? `available from TMDB` : await saveArtwork(`https://image.tmdb.org/t/p/w780${details.poster_path}`, posterFile, `/media/artwork/${posterFile}`))
+      : null;
+    const backdropUrl = details.backdrop_path
+      ? (dryRun ? `available from TMDB` : await saveArtwork(`https://image.tmdb.org/t/p/w1280${details.backdrop_path}`, backdropFile, `/media/artwork/${backdropFile}`))
+      : null;
 
-delete from public.title_genres
-where title_id = (
-  select id
-  from public.titles
-  where slug = '${esc(item.slug)}'
-     or lower(name) = lower('${esc(item.name)}')
-  order by case when slug = '${esc(item.slug)}' then 0 else 1 end
-  limit 1
-);
+    const synopsis = details.overview?.trim() || null;
+    const genres = Array.isArray(details.genres) ? details.genres.map((genre) => genre.name).filter(Boolean) : [];
+    if (dryRun) {
+      console.log(`[would enrich] ${title.name} | year=${year ?? "—"} | genres=${genres.join(", ") || "—"} | poster=${posterUrl ? "yes" : "no"} | backdrop=${backdropUrl ? "yes" : "no"}`);
+      enriched++;
+      continue;
+    }
 
-`);
+    statements.push(
+      "update public.titles set " +
+      "synopsis=coalesce(nullif(synopsis,'')," + sql(synopsis) + "), " +
+      "release_year=coalesce(release_year," + (year ?? "null") + "), " +
+      "runtime_minutes=coalesce(runtime_minutes," + (Number.isInteger(runtime) && runtime > 0 ? runtime : "null") + "), " +
+      "poster_url=coalesce(poster_url," + sql(posterUrl) + "), " +
+      "backdrop_url=coalesce(backdrop_url," + sql(backdropUrl) + "), " +
+      "updated_at=now() where id=" + sql(title.id) + ";"
+    );
 
-  for (const genre of item.genres) {
-    const genreSlug = genre.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    statements.push(`
-insert into public.genres (slug, name)
-values ('${esc(genreSlug)}', '${esc(genre)}')
-on conflict (slug) do update set name = excluded.name;
-
-insert into public.title_genres (title_id, genre_id)
-select
-  (
-    select id
-    from public.titles
-    where slug = '${esc(item.slug)}'
-       or lower(name) = lower('${esc(item.name)}')
-    order by case when slug = '${esc(item.slug)}' then 0 else 1 end
-    limit 1
-  ),
-  (select id from public.genres where slug = '${esc(genreSlug)}')
-where exists (
-  select 1
-  from public.titles
-  where slug = '${esc(item.slug)}'
-     or lower(name) = lower('${esc(item.name)}')
-)
-on conflict do nothing;
-`);
+    for (const genreName of genres) {
+      const genreSlug = slugify(genreName);
+      statements.push(
+        "insert into public.genres (slug,name) values (" + sql(genreSlug) + "," + sql(genreName) + ") " +
+        "on conflict (slug) do update set name=excluded.name;"
+      );
+      statements.push(
+        "insert into public.title_genres (title_id,genre_id) select " + sql(title.id) +
+        ", id from public.genres where slug=" + sql(genreSlug) + " on conflict do nothing;"
+      );
+    }
+    enriched++;
+    console.log(`[enriched] ${title.name}`);
+  } catch (error) {
+    skipped++;
+    console.warn(`[skipped] ${title.name}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
-statements.push("commit;");
+if (!dryRun && enriched > 0) {
+  statements.push("commit;");
+  execFileSync("psql", ["--no-psqlrc", "--dbname", databaseUrl, "--set", "ON_ERROR_STOP=1"], {
+    input: statements.join("\n"),
+    encoding: "utf8",
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+} else if (!dryRun) {
+  statements.push("rollback;");
+}
 
-execFileSync(
-  "psql",
-  ["--dbname", databaseUrl, "--set", "ON_ERROR_STOP=1"],
-  { input: statements.join("\n"), encoding: "utf8", stdio: ["pipe", "inherit", "inherit"] },
-);
-
-console.log(`Enriched ${catalog.length} catalogue titles and stored artwork under ${artworkRoot}`);
+console.log(`Summary: media-backed titles=${mediaBackedTitles.size}, ${dryRun ? "would enrich" : "enriched"}=${enriched}, unmatched=${unmatched}, skipped=${skipped}.`);

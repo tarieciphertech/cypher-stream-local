@@ -1,0 +1,16 @@
+[Unit]
+Description=Cypher-Stream media catalogue scan
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+User=cipher
+Group=cipher
+WorkingDirectory=/home/cipher/Documents/Dev-projects/cypher-stream-local
+EnvironmentFile=/etc/cypher-stream-local.env
+Environment=MEDIA_ROOT=/home/cipher/Documents/Dev-projects/cypher-stream-local/media
+Environment=MEDIA_STABILITY_SECONDS=60
+ExecStart=/usr/bin/flock -n /run/lock/cypher-stream-media-scan.lock /usr/bin/node /home/cipher/Documents/Dev-projects/cypher-stream-local/scripts/scan-media.mjs
+Nice=10
+IOSchedulingClass=idle

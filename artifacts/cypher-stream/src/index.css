@@ -115,6 +115,7 @@
 .title-card .card-actions { transform: translateY(10px); opacity: 0; transition: transform .35s ease, opacity .35s ease; }
 .title-card:hover .card-actions, .title-card:focus-within .card-actions { transform: translateY(0); opacity: 1; }
 .focus-ring:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+html[data-cypher-motion='reduced'] *, html[data-cypher-motion='reduced'] *::before, html[data-cypher-motion='reduced'] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 .sheen { position: relative; overflow: hidden; }
 .sheen::after { content: ''; position: absolute; inset: 0 auto 0 -120%; width: 60%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.08), transparent); transform: skewX(-18deg); transition: transform .7s ease; pointer-events: none; }
 .sheen:hover::after { transform: translateX(360%) skewX(-18deg); }
