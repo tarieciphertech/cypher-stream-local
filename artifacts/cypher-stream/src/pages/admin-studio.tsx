@@ -19,6 +19,9 @@ import {
 import { Link } from 'wouter';
 
 type Overview = {
+  availableMedia: { titles: number; films: number; series: number };
+  mediaDirectory: string;
+  checkedAt: string;
   titles: {
     total: number;
     published: number;
@@ -65,8 +68,7 @@ type CatalogItem = {
 };
 
 const numberFormat = new Intl.NumberFormat();
-const mediaDirectory = '/home/cipher/Documents/Dev-projects/cypher-stream-local/media';
-const rsyncCommand = 'rsync -avh --progress "/path/to/media/" cipher@10.0.0.2:"/home/cipher/Documents/Dev-projects/cypher-stream-local/media/"';
+const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 function MetricCard({
   label,
@@ -76,7 +78,7 @@ function MetricCard({
   accent = 'text-[#d8b77b]',
 }: {
   label: string;
-  value: number;
+  value: number | null;
   detail: string;
   icon: typeof Film;
   accent?: string;
@@ -87,7 +89,7 @@ function MetricCard({
         <div>
           <p className="mono text-[10px] uppercase tracking-[.2em] text-[#858b99]">{label}</p>
           <p className={`mt-4 display text-4xl font-semibold tracking-tight text-[#f0eee7] ${accent}`} data-testid={`metric-${label.toLowerCase().replaceAll(' ', '-')}`}>
-            {numberFormat.format(value)}
+            {value === null ? '—' : numberFormat.format(value)}
           </p>
           <p className="mt-2 text-xs text-[#858b99]">{detail}</p>
         </div>
@@ -99,16 +101,22 @@ function MetricCard({
   );
 }
 
-function StatusLine({ label, detail, online }: { label: string; detail: string; online: boolean }) {
+function StatusLine({ label, detail, online }: { label: string; detail: string; online: boolean | null }) {
+  const tone = online === true
+    ? 'border-emerald-400/20 bg-emerald-400/[.07] text-emerald-300'
+    : online === false
+      ? 'border-rose-400/20 bg-rose-400/[.07] text-rose-300'
+      : 'border-white/10 bg-white/[.04] text-[#9ca3af]';
+  const dot = online === true ? 'bg-emerald-400' : online === false ? 'bg-rose-400' : 'bg-[#9ca3af]';
   return (
     <div className="flex items-center justify-between gap-4 border-b border-white/[.07] py-4 last:border-0 last:pb-0">
       <div className="min-w-0">
         <p className="text-sm font-medium text-[#e9e7df]">{label}</p>
         <p className="mt-1 text-xs text-[#858b99]">{detail}</p>
       </div>
-      <span className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] uppercase tracking-wider ${online ? 'border-emerald-400/20 bg-emerald-400/[.07] text-emerald-300' : 'border-rose-400/20 bg-rose-400/[.07] text-rose-300'}`}>
-        <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-        {online ? 'Operational' : 'Unavailable'}
+      <span className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[10px] uppercase tracking-wider ${tone}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+        {online === null ? 'Checking' : online ? 'Operational' : 'Unavailable'}
       </span>
     </div>
   );
@@ -118,8 +126,14 @@ export default function AdminStudio() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [recentTitles, setRecentTitles] = useState<CatalogItem[]>([]);
   const [scanner, setScanner] = useState<ScannerStatus | null>(null);
-  const [apiOnline, setApiOnline] = useState(false);
-  const [databaseOnline, setDatabaseOnline] = useState(false);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [databaseOnline, setDatabaseOnline] = useState<boolean | null>(null);
+  const [catalogOnline, setCatalogOnline] = useState<boolean | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [sourceDirectory, setSourceDirectory] = useState('');
+  const [sshDestination, setSshDestination] = useState('');
+  const [copyFeedback, setCopyFeedback] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -147,6 +161,10 @@ export default function AdminStudio() {
 
     const healthy = healthResult.status === 'fulfilled' && healthResult.value.status === 'ok';
     setApiOnline(healthy);
+    setCatalogOnline(catalogResult.status === 'fulfilled');
+    setCatalogError(catalogResult.status === 'rejected');
+    if (overviewResult.status === 'fulfilled') setLastUpdated(overviewResult.value.checkedAt || new Date().toISOString());
+    else if (healthResult.status === 'fulfilled' || catalogResult.status === 'fulfilled') setLastUpdated(new Date().toISOString());
     if (overviewResult.status === 'fulfilled') {
       setOverview(overviewResult.value);
       setDatabaseOnline(true);
@@ -161,7 +179,7 @@ export default function AdminStudio() {
       error: 'Scanner status endpoint could not be reached.',
     });
 
-    if (!healthy || overviewResult.status === 'rejected') {
+    if (!healthy || overviewResult.status === 'rejected' || catalogResult.status === 'rejected') {
       setError('Some live system information could not be loaded. Check the API and database services.');
     }
     setLoading(false);
@@ -173,6 +191,25 @@ export default function AdminStudio() {
 
   const titles = overview?.titles;
   const media = overview?.media;
+  const availableMedia = overview?.availableMedia;
+  const mediaDirectory = overview?.mediaDirectory;
+  const validSshDestination = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(sshDestination.trim());
+  const rsyncCommand = sourceDirectory.trim() && validSshDestination && mediaDirectory
+    ? 'rsync -avh --progress -- ' +
+      shellQuote(sourceDirectory.trim().endsWith('/') ? sourceDirectory.trim() : sourceDirectory.trim() + '/') +
+      ' ' + sshDestination.trim() + ':' +
+      shellQuote(mediaDirectory.endsWith('/') ? mediaDirectory : mediaDirectory + '/')
+    : null;
+
+  const copyRsyncCommand = async () => {
+    if (!rsyncCommand) return;
+    try {
+      await navigator.clipboard.writeText(rsyncCommand);
+      setCopyFeedback('Command copied.');
+    } catch {
+      setCopyFeedback('Clipboard access failed. Select and copy the command manually.');
+    }
+  };
 
   return (
     <div className="min-h-[100dvh] bg-[#0b0e14] text-[#eeece5]">
@@ -187,7 +224,7 @@ export default function AdminStudio() {
           </Link>
           <div className="flex items-center gap-3">
             <span className="hidden items-center gap-2 text-[10px] uppercase tracking-[.16em] text-[#8d95a2] sm:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Local server
+              <span className={`h-1.5 w-1.5 rounded-full ${apiOnline === true ? 'bg-emerald-400' : apiOnline === false ? 'bg-rose-400' : 'bg-[#9ca3af]'}`} /> {apiOnline === true ? 'API online' : apiOnline === false ? 'API unavailable' : 'Checking API'}
             </span>
             <button type="button" onClick={() => void refresh()} disabled={loading} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs text-[#dedbd2] transition hover:border-[#d8b77b]/50 disabled:opacity-50" data-testid="button-refresh-dashboard">
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
@@ -208,7 +245,7 @@ export default function AdminStudio() {
           </div>
           <div className="flex items-center gap-2 text-xs text-[#9299a6]">
             <Activity size={15} className="text-[#d8b77b]" />
-            {loading ? 'Refreshing live metrics…' : `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+            {loading ? 'Refreshing live metrics…' : lastUpdated ? `Updated ${new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Not yet refreshed'}
           </div>
         </section>
 
@@ -219,10 +256,10 @@ export default function AdminStudio() {
         )}
 
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Catalogue metrics">
-          <MetricCard label="Total titles" value={titles?.total ?? 0} detail={`${titles?.published ?? 0} published · ${titles?.drafts ?? 0} drafts`} icon={Layers3} />
-          <MetricCard label="Films" value={titles?.films ?? 0} detail="Film entries in the database" icon={Film} />
-          <MetricCard label="Series" value={titles?.series ?? 0} detail="Series entries in the database" icon={Tv} accent="text-[#b9d58b]" />
-          <MetricCard label="Media assets" value={media?.assets ?? 0} detail={`${media?.sources ?? 0} registered playback sources`} icon={Video} accent="text-[#9bc8d7]" />
+          <MetricCard label="Playable titles" value={availableMedia?.titles ?? null} detail={`${titles?.total ?? '—'} catalogue records in the database`} icon={Layers3} />
+          <MetricCard label="Playable films" value={availableMedia?.films ?? null} detail="Published films with a real local media file" icon={Film} />
+          <MetricCard label="Playable series" value={availableMedia?.series ?? null} detail="Published series with at least one existing episode file" icon={Tv} accent="text-[#b9d58b]" />
+          <MetricCard label="Media asset records" value={media?.assets ?? null} detail={media ? `${numberFormat.format(media.sources)} registered playback sources` : 'Awaiting database metrics'} icon={Video} accent="text-[#9bc8d7]" />
         </section>
 
         <section className="mt-5 grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
@@ -237,14 +274,14 @@ export default function AdminStudio() {
             <div className="mt-3">
               <StatusLine label="Cypher-Stream API" detail="Health endpoint responds to live requests" online={apiOnline} />
               <StatusLine label="PostgreSQL catalogue" detail="Database-backed metrics query" online={databaseOnline} />
+              <StatusLine label="Playable media index" detail="Catalogue request filters for existing local media files" online={catalogOnline} />
               <StatusLine
                 label="Automatic media scanner"
                 detail={scanner?.available
                   ? `Timer ${scanner.timer?.active ? 'active' : 'inactive'} · Last result: ${scanner.lastRun?.result ?? 'unknown'}`
                   : 'Live systemd status unavailable'}
-                online={Boolean(scanner?.available && scanner.timer?.active)}
+                online={scanner?.available ? Boolean(scanner.timer?.active) : null}
               />
-              <StatusLine label="Playback service" detail="Served through the application API" online={apiOnline} />
             </div>
             <p className="mt-4 text-[10px] leading-5 text-[#737b89]">Scanner information is read live from systemd and the service journal. This dashboard does not start, stop, or trigger scans.</p>
           </div>
@@ -260,17 +297,17 @@ export default function AdminStudio() {
             <div className="mt-6 grid grid-cols-2 gap-3">
               <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
                 <p className="text-xs text-[#858b99]">Registered sources</p>
-                <p className="mt-2 display text-3xl text-[#f0eee7]">{numberFormat.format(media?.sources ?? 0)}</p>
+                <p className="mt-2 display text-3xl text-[#f0eee7]">{media ? numberFormat.format(media.sources) : '—'}</p>
               </div>
               <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
                 <p className="text-xs text-[#858b99]">Assets without source</p>
-                <p className={`mt-2 display text-3xl ${(media?.assetsWithoutSource ?? 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>{numberFormat.format(media?.assetsWithoutSource ?? 0)}</p>
+                <p className={`mt-2 display text-3xl ${media && media.assetsWithoutSource > 0 ? 'text-amber-300' : 'text-[#f0eee7]'}`}>{media ? numberFormat.format(media.assetsWithoutSource) : '—'}</p>
               </div>
             </div>
             <div className="mt-5 flex items-start gap-3 rounded-lg border border-white/[.07] p-4">
-              <CheckCircle2 size={17} className={(media?.assetsWithoutSource ?? 0) === 0 ? 'mt-0.5 text-emerald-300' : 'mt-0.5 text-amber-300'} />
+              <CheckCircle2 size={17} className={!media ? 'mt-0.5 text-[#858b99]' : media.assetsWithoutSource === 0 ? 'mt-0.5 text-emerald-300' : 'mt-0.5 text-amber-300'} />
               <div>
-                <p className="text-sm font-medium text-[#e7e5dd]">{(media?.assetsWithoutSource ?? 0) === 0 ? 'All indexed assets have a source' : 'Some assets need attention'}</p>
+                <p className="text-sm font-medium text-[#e7e5dd]">{!media ? 'Media integrity unknown' : media.assetsWithoutSource === 0 ? 'All indexed assets have a source record' : 'Some assets need attention'}</p>
                 <p className="mt-1 text-xs leading-5 text-[#858b99]">These figures come from the PostgreSQL media asset and video source records.</p>
               </div>
             </div>
@@ -305,7 +342,7 @@ export default function AdminStudio() {
                 </div>
                 <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
                   <p className="text-xs text-[#858b99]">Files processed</p>
-                  <p className="mt-2 display text-2xl text-[#f0eee7]">{numberFormat.format(scanner.lastRun?.counts?.processed ?? 0)}</p>
+                  <p className="mt-2 display text-2xl text-[#f0eee7]">{scanner.lastRun?.counts?.processed == null ? '—' : numberFormat.format(scanner.lastRun.counts.processed)}</p>
                 </div>
               </div>
               {scanner.lastRun?.counts && (
@@ -349,10 +386,10 @@ export default function AdminStudio() {
                     <p className="truncate text-sm font-medium text-[#e8e6df]">{item.name}</p>
                     <p className="mt-1 text-[10px] uppercase tracking-wider text-[#7f8794]">{item.mediaType} {item.releaseYear ? `· ${item.releaseYear}` : ''}</p>
                   </div>
-                  <span className={`shrink-0 text-[10px] ${item.sourceUrl ? 'text-emerald-300' : 'text-amber-300'}`}>{(item.hasPlaybackSource ?? Boolean(item.sourceUrl)) ? (item.mediaType === 'series' ? 'Episode source linked' : 'Source linked') : 'No source'}</span>
+                  <span className={`shrink-0 text-[10px] ${(item.hasPlaybackSource ?? Boolean(item.sourceUrl)) ? 'text-emerald-300' : 'text-amber-300'}`}>{(item.hasPlaybackSource ?? Boolean(item.sourceUrl)) ? (item.mediaType === 'series' ? 'Episode file present' : 'Media file present') : 'No media file'}</span>
                 </article>
               ))}
-              {!loading && recentTitles.length === 0 && <p className="py-8 text-center text-xs text-[#858b99]">No published titles are available from the catalogue API.</p>}
+              {!loading && recentTitles.length === 0 && <p className="py-8 text-center text-xs text-[#858b99]">{catalogError ? 'The live catalogue could not be loaded.' : 'No playable media files are currently available.'}</p>}
               {loading && <p className="py-8 text-center text-xs text-[#858b99]">Loading catalogue…</p>}
             </div>
           </div>
@@ -367,15 +404,31 @@ export default function AdminStudio() {
             </div>
             <p className="mt-4 text-xs leading-5 text-[#9299a6]">Copy media directly into the server’s media directory with rsync. The scheduled scanner discovers and indexes stable files automatically.</p>
             <div className="mt-4 rounded-lg border border-white/[.08] bg-[#090c12] p-4">
-              <p className="mono mb-2 text-[9px] uppercase tracking-[.16em] text-[#7d8794]">Destination directory</p>
-              <code className="block break-all text-[11px] leading-5 text-[#d8c28f]">{mediaDirectory}</code>
+              <p className="mono mb-2 text-[9px] uppercase tracking-[.16em] text-[#7d8794]">Configured server media directory</p>
+              <code className="block break-all text-[11px] leading-5 text-[#d8c28f]">{mediaDirectory ?? 'Unavailable until the API responds'}</code>
             </div>
-            <div className="mt-3 rounded-lg border border-white/[.08] bg-[#090c12] p-4">
-              <div className="mb-2 flex items-center gap-2 text-[9px] uppercase tracking-[.16em] text-[#7d8794]">
-                <ArrowDownToLine size={12} /> Example transfer command
+            <div className="mt-3 grid gap-3 rounded-lg border border-white/[.08] bg-[#090c12] p-4">
+              <label className="grid gap-1.5 text-[10px] text-[#aab1bd]">
+                Source folder on this computer
+                <input value={sourceDirectory} onChange={(event) => { setSourceDirectory(event.target.value); setCopyFeedback(''); }} placeholder="/path/to/your/media/" className="min-w-0 rounded-md border border-white/10 bg-[#11151d] px-3 py-2 text-xs text-[#e8e6df] outline-none focus:border-[#d8b77b]/60" data-testid="input-rsync-source" />
+              </label>
+              <label className="grid gap-1.5 text-[10px] text-[#aab1bd]">
+                SSH destination (user@host)
+                <input value={sshDestination} onChange={(event) => { setSshDestination(event.target.value); setCopyFeedback(''); }} placeholder="cipher@server-address" className="min-w-0 rounded-md border border-white/10 bg-[#11151d] px-3 py-2 text-xs text-[#e8e6df] outline-none focus:border-[#d8b77b]/60" data-testid="input-rsync-destination" />
+              </label>
+              <div className="mb-1 flex items-center gap-2 text-[9px] uppercase tracking-[.16em] text-[#7d8794]">
+                <ArrowDownToLine size={12} /> Generated transfer command
               </div>
-              <code className="block break-all text-[10px] leading-5 text-[#d2d7df]">{rsyncCommand}</code>
-              <button type="button" onClick={() => void navigator.clipboard?.writeText(rsyncCommand)} className="mt-3 rounded-md border border-white/10 px-3 py-2 text-[10px] text-[#d8b77b] transition hover:border-[#d8b77b]/50" data-testid="button-copy-rsync">Copy command</button>
+              {rsyncCommand ? (
+                <>
+                  <code className="block break-all text-[10px] leading-5 text-[#d2d7df]">{rsyncCommand}</code>
+                  <button type="button" onClick={() => void copyRsyncCommand()} className="w-fit rounded-md border border-white/10 px-3 py-2 text-[10px] text-[#d8b77b] transition hover:border-[#d8b77b]/50" data-testid="button-copy-rsync">Copy command</button>
+                </>
+              ) : (
+                <p className="text-[10px] leading-5 text-[#7d8794]">Enter your source folder and SSH destination to generate a command for the configured server directory.</p>
+              )}
+              {copyFeedback && <p role="status" className="text-[10px] text-[#c4e56b]">{copyFeedback}</p>}
+              {sshDestination.trim() && !validSshDestination && <p className="text-[10px] text-amber-200">Use the format user@host without spaces.</p>}
             </div>
             <div className="mt-4 flex items-start gap-2 text-[10px] leading-5 text-[#858b99]">
               <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-300" />
