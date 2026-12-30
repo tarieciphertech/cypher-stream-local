@@ -335,7 +335,35 @@ router.get("/admin/overview", async (req, res) => {
         .where(isNull(videoSources.id)),
     ]);
 
+    const availableSourceRows = await db
+      .select({
+        titleId: titles.id,
+        mediaType: titles.mediaType,
+        sourceUrl: videoSources.sourceUrl,
+      })
+      .from(mediaAssets)
+      .innerJoin(videoSources, eq(videoSources.mediaAssetId, mediaAssets.id))
+      .leftJoin(episodes, eq(episodes.id, mediaAssets.episodeId))
+      .leftJoin(seasons, eq(seasons.id, episodes.seasonId))
+      .innerJoin(titles, or(
+        eq(titles.id, mediaAssets.titleId),
+        eq(titles.id, seasons.titleId),
+      ))
+      .where(eq(titles.status, "published"));
+
+    const availableMedia = new Map<string, "film" | "series">();
+    for (const row of availableSourceRows) {
+      if (isAvailableLocalMediaSource(row.sourceUrl)) {
+        availableMedia.set(row.titleId, row.mediaType as "film" | "series");
+      }
+    }
+
     res.json({
+      availableMedia: {
+        titles: availableMedia.size,
+        films: [...availableMedia.values()].filter((type) => type === "film").length,
+        series: [...availableMedia.values()].filter((type) => type === "series").length,
+      },
       titles: {
         total: Number(totalTitles[0]?.value ?? 0),
         published: Number(publishedTitles[0]?.value ?? 0),
