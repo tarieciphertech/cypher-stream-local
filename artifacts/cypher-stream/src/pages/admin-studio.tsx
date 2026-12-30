@@ -34,6 +34,23 @@ type Overview = {
   };
 };
 
+type ScannerStatus = {
+  available: boolean;
+  error?: string;
+  detail?: string;
+  timer?: { active: boolean; state: string; nextRun: string | null };
+  lastRun?: {
+    startedAt: string | null;
+    finishedAt: string | null;
+    result: string;
+    exitCode: number | null;
+    successful: boolean;
+    summary: string | null;
+    counts: Record<string, number> | null;
+  };
+  recentFailures?: string[];
+};
+
 type CatalogItem = {
   id: string;
   slug: string;
@@ -100,6 +117,7 @@ function StatusLine({ label, detail, online }: { label: string; detail: string; 
 export default function AdminStudio() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [recentTitles, setRecentTitles] = useState<CatalogItem[]>([]);
+  const [scanner, setScanner] = useState<ScannerStatus | null>(null);
   const [apiOnline, setApiOnline] = useState(false);
   const [databaseOnline, setDatabaseOnline] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -108,7 +126,7 @@ export default function AdminStudio() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError('');
-    const [healthResult, overviewResult, catalogResult] = await Promise.allSettled([
+    const [healthResult, overviewResult, catalogResult, scannerResult] = await Promise.allSettled([
       fetch('/api/healthz').then(async (response) => {
         if (!response.ok) throw new Error('API health check failed');
         return response.json() as Promise<{ status: string }>;
@@ -120,6 +138,10 @@ export default function AdminStudio() {
       fetch('/api/catalog?limit=8&offset=0').then(async (response) => {
         if (!response.ok) throw new Error('Catalogue request failed');
         return response.json() as Promise<{ items: CatalogItem[] }>;
+      }),
+      fetch('/api/admin/scanner-status').then(async (response) => {
+        if (!response.ok) throw new Error('Scanner status request failed');
+        return response.json() as Promise<ScannerStatus>;
       }),
     ]);
 
@@ -134,6 +156,10 @@ export default function AdminStudio() {
     }
     if (catalogResult.status === 'fulfilled') setRecentTitles(catalogResult.value.items);
     else setRecentTitles([]);
+    setScanner(scannerResult.status === 'fulfilled' ? scannerResult.value : {
+      available: false,
+      error: 'Scanner status endpoint could not be reached.',
+    });
 
     if (!healthy || overviewResult.status === 'rejected') {
       setError('Some live system information could not be loaded. Check the API and database services.');
@@ -211,10 +237,16 @@ export default function AdminStudio() {
             <div className="mt-3">
               <StatusLine label="Cypher-Stream API" detail="Health endpoint responds to live requests" online={apiOnline} />
               <StatusLine label="PostgreSQL catalogue" detail="Database-backed metrics query" online={databaseOnline} />
-              <StatusLine label="Automatic media scanner" detail="Systemd timer configured for 30-minute intervals" online={true} />
+              <StatusLine
+                label="Automatic media scanner"
+                detail={scanner?.available
+                  ? `Timer ${scanner.timer?.active ? 'active' : 'inactive'} · Last result: ${scanner.lastRun?.result ?? 'unknown'}`
+                  : 'Live systemd status unavailable'}
+                online={Boolean(scanner?.available && scanner.timer?.active)}
+              />
               <StatusLine label="Playback service" detail="Served through the application API" online={apiOnline} />
             </div>
-            <p className="mt-4 text-[10px] leading-5 text-[#737b89]">Scanner status reflects the installed schedule, not a live systemd timer probe. The scanner continues to run independently of this dashboard.</p>
+            <p className="mt-4 text-[10px] leading-5 text-[#737b89]">Scanner information is read live from systemd and the service journal. This dashboard does not start, stop, or trigger scans.</p>
           </div>
 
           <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
@@ -245,11 +277,64 @@ export default function AdminStudio() {
           </div>
         </section>
 
+        <section className="mt-5 rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">03 / Scanner telemetry</p>
+              <h2 className="mt-2 display text-xl font-semibold">Automatic scan history</h2>
+              <p className="mt-2 text-xs leading-5 text-[#858b99]">Live timer schedule, most recent service execution and scanner summary from the system journal.</p>
+            </div>
+            <span className={`rounded-full border px-3 py-1.5 text-[10px] uppercase tracking-wider ${scanner?.available && scanner.timer?.active ? 'border-emerald-400/20 bg-emerald-400/[.07] text-emerald-300' : 'border-amber-400/20 bg-amber-400/[.07] text-amber-200'}`}>
+              {scanner?.available ? (scanner.timer?.active ? 'Timer active' : 'Timer inactive') : 'Telemetry unavailable'}
+            </span>
+          </div>
+          {scanner?.available ? (
+            <>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Last completed</p>
+                  <p className="mt-2 text-sm font-medium text-[#e9e7df]">{scanner.lastRun?.finishedAt ?? 'No completed run recorded'}</p>
+                </div>
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Next scheduled run</p>
+                  <p className="mt-2 text-sm font-medium text-[#e9e7df]">{scanner.timer?.nextRun ?? 'Not scheduled'}</p>
+                </div>
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Last execution</p>
+                  <p className={`mt-2 text-sm font-medium ${scanner.lastRun?.successful ? 'text-emerald-300' : 'text-amber-200'}`}>{scanner.lastRun?.result ?? 'Unknown'}{scanner.lastRun?.exitCode !== null && scanner.lastRun?.exitCode !== undefined ? ` · exit ${scanner.lastRun.exitCode}` : ''}</p>
+                </div>
+                <div className="rounded-lg border border-white/[.07] bg-white/[.025] p-4">
+                  <p className="text-xs text-[#858b99]">Files processed</p>
+                  <p className="mt-2 display text-2xl text-[#f0eee7]">{numberFormat.format(scanner.lastRun?.counts?.processed ?? 0)}</p>
+                </div>
+              </div>
+              {scanner.lastRun?.counts && (
+                <div className="mt-4 flex flex-wrap gap-2 text-[10px] text-[#aab1bd]">
+                  {(['discovered', 'existing_titles', 'new_titles', 'recent', 'review', 'failed'] as const).map((key) => (
+                    <span key={key} className="rounded-md border border-white/[.08] px-2.5 py-1.5">{key.replaceAll('_', ' ')}: {numberFormat.format(scanner.lastRun?.counts?.[key] ?? 0)}</span>
+                  ))}
+                </div>
+              )}
+              {scanner.lastRun?.summary && <p className="mt-3 break-words font-mono text-[10px] leading-5 text-[#8e98a7]">{scanner.lastRun.summary}</p>}
+              {scanner.recentFailures && scanner.recentFailures.length > 0 && (
+                <div className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[.04] p-4">
+                  <p className="text-xs font-medium text-amber-200">Recent scanner warnings or failures</p>
+                  {scanner.recentFailures.map((line, index) => <p key={index} className="mt-2 break-words text-[10px] leading-5 text-[#c1a98a]">{line}</p>)}
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="mt-5 rounded-lg border border-amber-400/20 bg-amber-400/[.04] p-4 text-xs leading-5 text-amber-100">
+              {scanner?.error ?? 'Live scanner telemetry is not available.'} {scanner?.detail ?? 'Check systemd and journal permissions for the API service account.'}
+            </p>
+          )}
+        </section>
+
         <section className="mt-5 grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
           <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">03 / Catalogue</p>
+                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">04 / Catalogue</p>
                 <h2 className="mt-2 display text-xl font-semibold">Recently indexed titles</h2>
               </div>
               <FolderOpen size={19} className="text-[#aab1bd]" />
