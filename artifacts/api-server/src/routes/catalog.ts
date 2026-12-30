@@ -338,6 +338,8 @@ router.get("/admin/overview", async (req, res) => {
         sources: Number(sourceCount[0]?.value ?? 0),
         assetsWithoutSource: Number(assetsWithoutSource[0]?.value ?? 0),
       },
+      mediaDirectory: mediaRoot,
+      checkedAt: new Date().toISOString(),
     });
   } catch (error) {
     req.log.error({ err: error }, "admin overview request failed");
