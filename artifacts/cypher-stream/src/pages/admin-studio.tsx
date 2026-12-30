@@ -360,7 +360,7 @@ export default function AdminStudio() {
           <div className="rounded-xl border border-white/[.08] bg-[#11151d] p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">04 / Ingestion</p>
+                <p className="mono text-[9px] uppercase tracking-[.22em] text-[#d8b77b]">05 / Ingestion</p>
                 <h2 className="mt-2 display text-xl font-semibold">Bring media in</h2>
               </div>
               <HardDrive size={19} className="text-[#aab1bd]" />
