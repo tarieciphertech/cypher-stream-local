@@ -130,6 +130,8 @@ function uniqueSlug(name, type, used) {
 const titleRows = JSON.parse(queryJson(
   "select coalesce(json_agg(row_to_json(t)), '[]'::json)::text from (select id, slug, name, media_type, release_year, runtime_minutes, status from public.titles order by name) t"
 ) || "[]");
+const seasonRows = JSON.parse(queryJson("select coalesce(json_agg(row_to_json(s)), '[]'::json)::text from (select id, title_id, season_number from public.seasons) s") || "[]");
+const episodeRows = JSON.parse(queryJson("select coalesce(json_agg(row_to_json(e)), '[]'::json)::text from (select id, season_id, episode_number from public.episodes) e") || "[]");
 const usedSlugs = new Set(titleRows.map((t) => t.slug));
 const now = Date.now();
 const files = [...walk(path.join(mediaRoot, "movies")), ...walk(path.join(mediaRoot, "series"))].sort((a, b) => a.localeCompare(b));
@@ -204,8 +206,10 @@ for (const file of files.slice(0, maxFiles)) {
       "mime_type=excluded.mime_type, width=excluded.width, height=excluded.height, duration_seconds=excluded.duration_seconds;"
     );
   } else {
-    const seasonId = uuidFor("season", titleId + ":s" + parsed.season);
-    const episodeId = idFor("episode", titleId + ":s" + parsed.season + ":e" + parsed.episode);
+    const knownSeason = seasonRows.find((s) => s.title_id === titleId && Number(s.season_number) === parsed.season);
+    const seasonId = knownSeason?.id ?? uuidFor("season", titleId + ":s" + parsed.season);
+    const knownEpisode = episodeRows.find((e) => e.season_id === seasonId && Number(e.episode_number) === parsed.episode);
+    const episodeId = knownEpisode?.id ?? idFor("episode", titleId + ":s" + parsed.season + ":e" + parsed.episode);
     statements.push(
       "insert into public.seasons (id, title_id, season_number, name) values (" +
       [sql(seasonId), sql(titleId), parsed.season, sql("Season " + parsed.season)].join(", ") +
