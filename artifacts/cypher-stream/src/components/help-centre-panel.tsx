@@ -1,4 +1,5 @@
-import { ArrowUpRight, CircleHelp, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Activity, AlertCircle, ArrowUpRight, CheckCircle2, CircleHelp, RefreshCw, X } from "lucide-react";
 import { Link } from "wouter";
 
 const helpTopics = [
@@ -28,7 +29,65 @@ const helpTopics = [
   },
 ];
 
+type LiveState = "checking" | "online" | "unavailable";
+
+function StatusItem({ label, state, detail }: { label: string; state: LiveState; detail: string }) {
+  const Icon = state === "online" ? CheckCircle2 : state === "unavailable" ? AlertCircle : Activity;
+  const tone = state === "online" ? "text-emerald-300" : state === "unavailable" ? "text-rose-300" : "text-[#a7a5b1]";
+  return (
+    <div className="flex min-w-0 items-start gap-2.5">
+      <Icon size={14} className={`mt-0.5 shrink-0 ${tone}`} />
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold text-[#e8e6df]">{label}</p>
+        <p className="mt-0.5 text-[10px] leading-4 text-[#85848f]">{detail}</p>
+      </div>
+    </div>
+  );
+}
+
 export function HelpCentrePanel({ onClose }: { onClose: () => void }) {
+  const [apiState, setApiState] = useState<LiveState>("checking");
+  const [catalogState, setCatalogState] = useState<LiveState>("checking");
+  const [playableCount, setPlayableCount] = useState<number | null>(null);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refreshStatus = useCallback(async () => {
+    setRefreshing(true);
+    setApiState("checking");
+    setCatalogState("checking");
+    const [health, catalog] = await Promise.allSettled([
+      fetch("/api/healthz").then(async (response) => {
+        if (!response.ok) throw new Error("API health request failed");
+        return response.json() as Promise<{ status?: string }>;
+      }),
+      fetch("/api/catalog?limit=1&offset=0").then(async (response) => {
+        if (!response.ok) throw new Error("Catalogue request failed");
+        return response.json() as Promise<{ items?: unknown[]; total?: number }>;
+      }),
+    ]);
+
+    setApiState(health.status === "fulfilled" && health.value.status === "ok" ? "online" : "unavailable");
+    if (catalog.status === "fulfilled" && Array.isArray(catalog.value.items)) {
+      setCatalogState("online");
+      setPlayableCount(Number.isFinite(catalog.value.total) ? Math.max(0, Number(catalog.value.total)) : null);
+    } else {
+      setCatalogState("unavailable");
+      setPlayableCount(null);
+    }
+    setCheckedAt(new Date().toISOString());
+    setRefreshing(false);
+  }, []);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  const apiDetail = apiState === "online" ? "Health endpoint responded successfully." : apiState === "unavailable" ? "The API health endpoint did not respond successfully." : "Checking the local API…";
+  const catalogDetail = catalogState === "online"
+    ? playableCount === null ? "The playable catalogue responded; its total was not supplied." : `${playableCount.toLocaleString()} playable titles currently available.`
+    : catalogState === "unavailable" ? "The playable catalogue could not be loaded." : "Checking the playable catalogue…";
+
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
@@ -41,6 +100,21 @@ export function HelpCentrePanel({ onClose }: { onClose: () => void }) {
             <p className="mt-2 text-xs leading-5 text-[#9695a2]">Practical guidance for browsing, local media and playback.</p>
           </div>
           <button type="button" aria-label="Close help centre" onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 text-[#9695a2] hover:text-[#eeebda]"><X size={16} /></button>
+        </div>
+        <div className="mt-6 rounded-lg border border-white/[.08] bg-white/[.025] p-4" data-testid="help-live-status" aria-live="polite">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="mono text-[9px] uppercase tracking-[.2em] text-[#c4e56b]">Live diagnostics</p>
+              <p className="mt-1 text-[10px] text-[#85848f]">{checkedAt ? `Checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for first check"}</p>
+            </div>
+            <button type="button" onClick={() => void refreshStatus()} disabled={refreshing} className="inline-flex items-center gap-2 rounded-md border border-white/10 px-3 py-2 text-[10px] font-semibold text-[#e8e6df] hover:border-[#c4e56b]/40 disabled:opacity-50" data-testid="button-refresh-help-status">
+              <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} /> Refresh
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <StatusItem label="Streaming API" state={apiState} detail={apiDetail} />
+            <StatusItem label="Playable catalogue" state={catalogState} detail={catalogDetail} />
+          </div>
         </div>
         <div className="mt-7 divide-y divide-white/[.08] border-y border-white/[.08]">
           {helpTopics.map((topic) => (
@@ -56,7 +130,7 @@ export function HelpCentrePanel({ onClose }: { onClose: () => void }) {
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-white/[.08] bg-white/[.025] p-4">
           <div>
             <p className="text-sm font-semibold text-[#eeebda]">System information</p>
-            <p className="mt-1 text-xs text-[#85848f]">Review API, catalogue and automatic scanner status.</p>
+            <p className="mt-1 text-xs text-[#85848f]">Open the read-only Operations dashboard for database, media and scanner telemetry.</p>
           </div>
           <Link href="/admin" onClick={onClose} className="inline-flex items-center gap-2 text-xs font-semibold text-[#e8bc71] no-underline hover:text-[#f0cb88]">Open Operations <ArrowUpRight size={13} /></Link>
         </div>
